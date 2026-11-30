@@ -48,3 +48,30 @@ Drive単独ベンチは仮想シナリオの明示指令で動作する。Main T
 | T21 | NOT_RUN。物理Codec、電装、NVS、実機停止距離。 |
 
 P0は担当者の開発着手用に条件付き。別PCと残りの障害シナリオ、ESP32上の組み込みは未確認。P1の12/19向け成果は担当アルゴリズムと結合試験が必要。P2の未確定項目はモーター・MCU、PPR/CPR、減速比、有効半径、ピン、停止方式、カメラ/FIFO、無線設定、屋外・電源断試験、規則確認。
+
+## PR #62 追補 — 担当者別開発
+
+| 範囲 | 実装・確認 | 配布時の制約 |
+|---|---|---|
+| P0 Main | Gazebo NavSatの緯経度・高度・取得時刻、既定の固定fixture分離、ゴール指定、ベンチDrive・Camera状態を受信。Mainの撮影、論理展開、通常・異常停止を接続。 | `DriveStatus.valid` はベンチの出力観測。駆動輪の実速度・障害診断・物理展開確認は未取得。 |
+| P0 Drive | コマンドがない状態でも仮想設定・オドメトリを受信。Main発行時刻・送受信boot・連番・期限と、Drive返答の要求ID・発行時刻を照合。 | 独立350 msゲートは維持。SDK Mainの期限を超えて下流への出力許可を更新しない。 |
+| P1 左右履帯 | Jetty TrackControllerから左右のベルト速度・積算移動量を取得。仮想等価半径0.030 mによる換算rad/s。 | 履帯リンクは固定結合。回転関節、駆動軸計測、カウント、実機PPRと駆動輪半径は未設定。 |
+| P1 Camera | 通常の同期ペアを開き、取得・保持とMock地上局の受信通知を確認。 | Mockはローカルファイルを参照。本番保存ACK、カメラ実機校正、FIFOは未実装。 |
+| P1 異常注入 | v18由来の欠損・遅延・重複と期限切れを同じbench v1経路で選択可能。 | オフラインv18のパケットとROSの通信契約は別。全シナリオのライブ追試は未完了。 |
+
+左右の積算値と速度はJetty `TrackController` のモデル内部出力。仮想オドメトリ半径は `TrackedVehicle` が履帯高から使う値。駆動軸や地面に対する実測を表さない。[TrackControllerソース](https://raw.githubusercontent.com/gazebosim/gz-sim/gz-sim10/src/systems/track_controller/TrackController.cc) · [TrackedVehicleソース](https://raw.githubusercontent.com/gazebosim/gz-sim/gz-sim10/src/systems/tracked_vehicle/TrackedVehicle.cc)
+
+### 追補の試験証跡
+
+- Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty 10.5.0 / rmw_zenoh_cpp。同一PCのWSL2。
+- ドメイン174（`e869a9c`）でMain・Drive両ExternalとGazebo GNSSを確認。GNSS 17測位、異なる緯経度11地点。ゴール指定、論理展開、Drive受理、通常停止を観測。
+- ドメイン175（`28498b5`）でCamera External・Main Mock・地上局Mock。同期ペアID 1、取得時刻0.476 sim秒、保持、Mock受信を確認。
+- ドメイン176（`2397d65`）の再試行は有効なDrive要求が1件に留まり、水平位置変化を確認できなかった。Zenoh HLC時刻差警告を記録。接続確認Exampleの固定パルスをDrive応答観測に連動させ、開始後の最大5秒を設けた。ゲートの期限は維持した。
+- ドメイン177（`cd5417c`）の再試行でGNSS 29測位、Drive要求10件、正の左右履帯速度記録10件、非ゼロ速度出力7件、通常停止後のゼロ維持を確認。カメラ負荷を抑えるため `camera_fps:=2` を指定。
+- ドメイン179（`c8f632e`）で通信epochを厳密にした版を確認。GNSS 30測位、Drive要求17件、正の左右履帯速度記録26件、非ゼロ出力15件、通常停止後のゼロ維持。
+- ドメイン178（`cd5417c`）の `delay_drive_ack` で失効した応答2件を拒否し、観測した22出力がすべてゼロ。
+- ドメイン180（`c8f632e`）でDriveプロセス停止・再起動を追試。無指令でゼロを維持し、新規指令で再開。二重発行元の追加でゼロに戻り、単一発行元と新規指令で再開。
+- ホストCTestで通常停止につながるMain出力、GNSS欠損・失効、新しいbench boot、連番維持を確認。既存テストの古い発行時刻、重複ID、時計巻戻りも維持。
+- 以前のライブ試験で発行元重複とGazebo時計のpause/resetを確認済み。追補について別PC、運転中の実センサー途絶、全障害ケースでの再起動・再接続は未検証。[追試手順](INO_SDK.md#別pcでの確認手順)
+
+追補後のP0は担当アルゴリズム開発用に条件付き配布。P1は仮想接続の動作を確認し、実際の担当アルゴリズムの結合は未検証。P2は物理通信・校正・駆動部品等の未確定仕様を維持する。

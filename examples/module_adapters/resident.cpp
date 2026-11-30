@@ -289,7 +289,6 @@ private:
             drive.commanded_linear_mps = linear;
             drive.commanded_angular_radps = angular;
             drive.valid = true;
-            drive.stop = ino::Stop::Normal;
         }
         if (in >> present && present == 1) {
             if (const auto status = decodeCameraStatus(in)) {

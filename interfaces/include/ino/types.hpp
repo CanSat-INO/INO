@@ -110,12 +110,11 @@ struct DriveCommand {
     bool enable{};
 };
 struct DriveStatus {
-    std::uint64_t last_accepted_id{};
-    std::array<double, 2> target_mps{};
-    std::array<std::optional<double>, 2> measured_mps;
-    Stop stop{Stop::Normal};
-    Error fault{Error::None};
-    bool moving{}, deployed{};
+    std::optional<std::uint64_t> last_accepted_id;
+    std::array<std::optional<double>, 2> target_mps, measured_mps;
+    std::optional<Stop> stop;
+    std::optional<Error> fault;
+    std::optional<bool> moving, deployed;
     bool valid{};
     std::optional<double> commanded_linear_mps, commanded_angular_radps;
     std::optional<std::int64_t> received_monotonic_ns;

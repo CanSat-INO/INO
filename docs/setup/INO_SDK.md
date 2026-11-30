@@ -51,7 +51,7 @@ Ctrl+Cで指令を止め、`ros2 topic echo /virtual/internal_drive` でゼロ�
 
 - **Main** のGNSSはGazebo NavSat `/ground/gnss` が既定。仮想原点はWGS84の (30.4°, 130.9°, 0 m)、Gazebo ENU。実地測位・受信機ノイズの校正は含まない。Gazebo IMUとGNSSは取得時刻と受信時刻を持つ。 `main-fixture.json` を指定したときだけ固定GNSS（`ManualFixture`、取得時刻なし）に置き換わる。Ground Truth `/ground_truth/odom` は評価用。
 - **ゴール**はベンチ起動引数 `bench_goal:=30.400020,130.900010,0` の順に緯度deg、経度deg、楕円体高mで指定する。未指定時は明示fixtureの `goal_wgs84` を使い、それも無ければ `MainInputs.goal` は空。ゴール到達は担当コードで判定する。
-- **Main状態入力**の `drive.valid` はベンチ経由の速度指令を観測したかを示す。速度は指令値。実測速度・故障情報はベンチから未取得。 `camera.valid` はベンチから受信した状態で、 `latest`、 `free_slots`、 `ready`、Mock地上局の `station_received` を利用できる。
+- **Main状態入力**の `drive.valid` はベンチ経由の速度指令を観測したかを示す。速度は指令値。実測速度・物理展開・故障情報はベンチから未取得のため空。 `camera.valid` はベンチから受信した状態で、 `latest`、 `free_slots`、 `ready`、Mock地上局の `station_received` を利用できる。
 - **Drive** の `DriveInputs.settings` は制御要求がなくても受信できる。既定モデルの履帯中心間距離は0.227 m、仮想v/ω上限は0.2 m/s・0.5 rad/s。 `simulated_odometry_radius_m` は履帯高の半分で既定0.030 m。実機の駆動輪半径 `radius_m`、減速比、PPR、カウント、駆動軸回転は未設定。
 - **履帯データ**はJettyの左右 `TrackController` の `limitedVelocity` と積算移動量を `encoder.simulated_tracks` に格納する。 `equivalent_radps` はこの速度と仮想オドメトリ半径から求めた換算値。 `encoder.odometry_mps` は別のTrackedVehicle車体オドメトリ。どちらも駆動軸計測や滑りの実測には使わない。
 
@@ -69,7 +69,7 @@ Ctrl+Cで指令を止め、`ros2 topic echo /virtual/internal_drive` でゼロ�
 # 第1端末
 export ROS_DOMAIN_ID=67
 bash ros2_ws/src/ino_mission_sim/scripts/start-virtual.sh bench:=main \
-  bench_set:=drive=external drive:=true bench_external_deploy:=true \
+  bench_set:=drive=external drive:=true bench_external_deploy:=true camera_fps:=2 \
   bench_goal:=30.400020,130.900010,0 \
   bench_manual_sensors:="$PWD/examples/module_adapters/mechanism-fixture.json"
 # 第2・第3端末で共通
