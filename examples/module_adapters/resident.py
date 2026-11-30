@@ -6,7 +6,6 @@ import math
 import os
 from pathlib import Path
 import secrets
-import select
 import subprocess
 import time
 
@@ -43,12 +42,14 @@ class Bridge:
         self.stamp = None
         self.progress = None
         self.reset = False
+        self.pending = None
         self.publisher = None
         self.boot = None
         self.retired_boots = set()
         self.process = subprocess.Popen(
             [str(args.binary.resolve(strict=True)), args.role, args.mode],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        os.set_blocking(self.process.stdout.fileno(), False)
         node.create_subscription(String, self.topic, self.receive, 20)
         node.create_subscription(ClockMessage, '/clock', self.clock, qos_profile_sensor_data)
         node.create_timer(0.05, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
@@ -72,7 +73,11 @@ class Bridge:
         if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
             self.invalidate()
             return
-        publisher = bytes(info.publisher_gid)
+        source = info.get('publisher_gid')
+        if source is None:
+            self.invalidate()
+            return
+        publisher = bytes(source['data'])
         if self.publisher is not None and publisher != self.publisher:
             self.invalidate()
         self.publisher = publisher
@@ -143,8 +148,20 @@ class Bridge:
         now = time.monotonic_ns()
         if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
             self.invalidate()
+        if self.pending is not None:
+            sent, event = self.pending
+            try:
+                line = os.read(self.process.stdout.fileno(), 256)
+            except BlockingIOError:
+                if now - sent >= 250_000_000:
+                    raise RuntimeError('native worker missed the IPC deadline')
+                return
+            if not line or line.count(b'\n') != 1 or not line.endswith(b'\n'):
+                raise RuntimeError('native worker returned an incomplete response')
+            self.pending = None
+            if not self.reset and sent >= self.accept_after and now - sent < 250_000_000:
+                self.publish_reply(line, event)
         if self.reset:
-            # Keep data received after a reset, for the next control tick.
             event = 'reset'
             self.reset = False
         elif self.events:
@@ -155,11 +172,9 @@ class Bridge:
         if len(event) > 3500:
             raise ValueError('native worker input exceeds the IPC limit')
         self.process.stdin.write(f'{now} {event}\n'.encode('ascii'))
-        if not select.select([self.process.stdout], [], [], 0.025)[0]:
-            raise RuntimeError('native worker exceeded the 25 ms IPC budget')
-        line = os.read(self.process.stdout.fileno(), 256)
-        if line.count(b'\n') != 1 or not line.endswith(b'\n'):
-            raise RuntimeError('native worker returned an incomplete response')
+        self.pending = (now, event)
+
+    def publish_reply(self, line, event):
         fields = line.decode('ascii').split()
         if not fields or event == 'reset':
             return
