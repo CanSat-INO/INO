@@ -30,7 +30,8 @@ Drive単独ベンチは仮想シナリオの明示指令で動作する。Main T
 - `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q -ra` は398件成功、18件skip、102 subtests成功。skipは別配布ZIP・リリース時のインストーラー試験。24.04のシステムPythonにはPySide6が無く、正式環境の既存venvで実行。
 - T06 Main（`9f7be43`、domain 171、Main Example / Camera Mock）。 `capture_complete` と `image_retained` ともにID 1、snapshot `0_800000000`。Linuxログ `/tmp/ino-sdk-live-main.ofmrsE`。
 - Drive（`9f7be43`、domain 172、Drive Example / Main Mock）。出力 `/virtual/internal_drive` で 0.06 m/s、シナリオ停止から313 msでゼロを観測。別発行元を追加すると継続指令中もゼロ、発行元が1つに戻り新規指令で再開。Linuxログ `/tmp/ino-sdk-live-drive.i8CefG`。ROS購読時点の遅延を含む。Gazeboの実速度や停止距離は測っていない。
-- 初回Main試験はシミュレーター負荷時に25 ms同期IPCがタイムアウトした。IPCを非同期に修正し再試験で取得。Zenohの `unknown expr_id` 警告がDriveログに出た。高負荷での上限、HLC警告、RTFの影響は未評価。
+- Drive pause/reset（`202f10b`、domain 173）。Gazeboをpause中、送信継続でもゼロ。resume後は新規送信がなければゼロを維持。time-only reset（観測 2.754 s → 0.000 s）後も新規指令までゼロ。Linuxログ `/tmp/ino-sdk-live-reset.MWIkf8`。
+- 初回Main試験はシミュレーター負荷時に25 ms同期IPCがタイムアウトした。IPCを非同期に修正し再試験で取得。Zenohの `unknown expr_id` と、追加試験で500 ms超のHLC時刻差警告を記録。今回の停止判定は単調時計を使用。高負荷とRTFの許容範囲は未評価。
 
 | 試験 | 判定 |
 |---|---|
@@ -39,7 +40,7 @@ Drive単独ベンチは仮想シナリオの明示指令で動作する。Main T
 | T06 | PASS。正式環境でMain/Drive担当別疎通。 |
 | T07 | SDK単体で300 ms境界、ライブで送信停止後のゼロ。Heartbeatはゲートに延命経路無し。 |
 | T08 | SDK/workerで古い発行時刻、別boot、重複、未来時刻。再起動や再接続の網羅的なライブ試験は未実施。 |
-| T09 | ライブで二重発行元を確認。Gazebo pause/resetの専用試験は未実施。 |
+| T09 | PASS。二重発行元、実Gazeboのpause/resume・時刻reset、新規指令までゼロを確認。 |
 | T10 | PASS。設定欠落、無許可・緊急停止ラッチをホスト検証。実機I/Oは未接続。 |
 | T11–T14 | NOT_RUN。担当コードのBASIC、左右運動学、実航法センサー喪失、両External結合。 |
 | T15–T19 | T06で同期ペア1組を取得。校正照合、点群、バッファ・転送試験、Stop and Go・SLAMは未評価。 |

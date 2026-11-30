@@ -60,6 +60,14 @@ int main() {
     CHECK(!gate.rearm(permit, false));
     CHECK(gate.rearm(permit, true));
     CHECK(!gate.accept(cmd, stamp(504), permit, limits));
+    cmd.header.sequence = cmd.command_id = 3;
+    cmd.header.stamp = stamp(505);
+    permit.landing_confirmed = false;
+    CHECK(!gate.accept(cmd, stamp(506), permit, limits));
+    CHECK(!gate.output(stamp(507), permit));
+    permit.landing_confirmed = true;
+    CHECK(!gate.accept(cmd, stamp(508), permit, limits));
+    CHECK(gate.rearm(permit, false));
     gate.finish();
     CHECK(!gate.rearm(permit, true));
 }
