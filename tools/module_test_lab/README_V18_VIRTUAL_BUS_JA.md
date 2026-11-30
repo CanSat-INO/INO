@@ -46,3 +46,8 @@
 - `tests/test_v18_bus_core.py`：シミュレーションロジックの確認
 
 v15/v16/v17の既存解析・記録ファイルと、WSL/Fcitx5の設定は変更しません。
+
+
+## 常駐Adapterでの追試
+
+v18のオフライン試験に加えて、ROSベンチでは `bench_fault:=drop_drive_ack`、 `delay_drive_ack`、 `duplicate_cmd` を選び、同種の障害を実際の常駐Adapterの通信経路に注入できる。ライブのDrive応答は bench v1 の要求ID・boot・期限を使う。v18で生成したパケットをROSへ送信する構成は使わない。[別PCでの確認手順](../../docs/setup/INO_SDK.md#別pcでの確認手順)

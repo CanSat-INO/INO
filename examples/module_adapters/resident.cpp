@@ -184,11 +184,14 @@ private:
             if (!main_inputs_.virtual_deployment_confirmed) {
                 out.deploy = ino::DeployRequest{{}, 1, 300, true, true};
             } else {
-                if (!demo_start_) demo_start_ = now.ns;
-                if (now.ns - *demo_start_ < 2000000000)
-                    out.drive = main_inputs_.makeDriveCommand(0.06, 0);
-                else
+                if (main_inputs_.drive.valid && main_inputs_.drive.commanded_linear_mps == 0.06 &&
+                    !demo_ack_at_) demo_ack_at_ = now.ns;
+                if ((demo_ack_at_ && now.ns - *demo_ack_at_ >= 2000000000) ||
+                    (demo_first_request_at_ && now.ns - *demo_first_request_at_ >= 5000000000)) {
                     out.stop_request = ino::Stop::Normal;
+                } else {
+                    out.drive = main_inputs_.makeDriveCommand(0.06, 0);
+                }
             }
         }
         mission_finished_ |= out.state == ino::MissionState::Finished;
@@ -207,6 +210,7 @@ private:
             cmd.enable && cmd.command_id == cmd.header.sequence && cmd.header.sequence > sent_main_sequence_;
         if (can_drive && main_gate_.accept(cmd, now, permit, limits_)) {
             main_active_ = true;
+            if (combined_ && !demo_first_request_at_) demo_first_request_at_ = now.ns;
             main_sequence_ = std::max(main_sequence_, cmd.header.sequence);
             emitMain("drive", cmd);
             std::cout << ' ' << cmd.linear_mps << ' ' << cmd.angular_radps;
@@ -431,7 +435,7 @@ private:
     bool example_, combined_, captured_{}, deploy_sent_{}, mission_finished_{};
     bool main_active_{}, main_stop_latched_{}, stop_sent_{};
     std::uint64_t main_bench_boot_{}, main_sequence_{}, sent_main_sequence_{}, bench_capture_id_{};
-    std::optional<std::int64_t> demo_start_;
+    std::optional<std::int64_t> demo_first_request_at_, demo_ack_at_;
     ino::DriveGate main_gate_;
     ino::CameraStatus camera_status_;
     ino::Stamp camera_status_at_;

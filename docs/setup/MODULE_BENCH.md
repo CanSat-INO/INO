@@ -70,3 +70,8 @@ ros2 topic pub -r 10 /bench/scenario std_msgs/msg/String '{"data": "{\"kind\": \
 - Main・Camera・Driveは対応するプリセットを選び、上記の C++ 接続例で疎通を確認してから自分のアダプターへ切り替える。
 - 画像処理は画像処理プリセットを選び、外部ワークスペースの probe で左右画像・CameraInfo・IMU・TF・Clockを確認する。録画から始める場合は分離ドメインでセンサーだけを再生する。
 - 地上局は地上局開発プリセットを選び、結果フォルダーを読取専用APIに指定する。詳しい起動コマンドは [地上局の手順](RELEASE_CHECKLIST.md#地上局) を参照。
+
+
+## SDKの担当別試験
+
+[SDK開発ガイド](INO_SDK.md) に、常駐Adapterでのゴール指定、Main/Drive両External、Camera単独、v18由来のライブ異常注入と別PC確認手順を記載しています。
