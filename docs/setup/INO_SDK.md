@@ -45,7 +45,19 @@ Ctrl+Cで指令を止め、`ros2 topic echo /virtual/internal_drive` でゼロ�
 | Vision | [Virtual Bench](VIRTUAL_BENCH.md) | 既存の左右画像/CameraInfo、IMU、TF、Clockと仮想同期ペアを利用。別ドメインでセンサーのみ再生。校正、視差、点群、SLAMは担当。 |
 | 地上局 | [読取専用の仮想イベント接続](RELEASE_CHECKLIST.md#地上局) | `/bench/events` と結果JSONLの監視。既存シリアル通信と仮想ファイルは別経路。 |
 
-`bash scripts/test-module.sh main` で再ビルドと試験を行い、`bash scripts/run-module.sh main` でTemplateを起動する。担当名を `drive` または `camera` に変更できる。配布時点のTemplateは `NotImplemented` を返すため、速度、撮影・保持成功、展開は発行しない。付属Exampleは仮想ベンチ接続確認用。
+担当名は以下の `main` を `drive` または `camera` に変更する。ベンチを起動する端末と同じROSドメイン・RMWを使う。
+
+```bash
+bash scripts/build-module.sh main
+bash scripts/test-module.sh main
+source scripts/sim-environment.sh
+ino_sim_wait
+bash scripts/run-module.sh main
+```
+
+`run-module.sh ROLE` は担当者の `update()` を実行する。配布時点では `NotImplemented` で、出力は無効。 `example` と `combined-example` は接続確認用の固定処理で、担当の `update()` は実行しない。
+
+`test-module.sh ROLE` は担当別のシグネチャ、共通出力の既定値と安全ゲート、接続確認Exampleを試験する。担当の動作試験は `cansat/development/tests/ROLE_smoke.cpp` の `main()` に追加する。例えばMainは鮮度のある入力と指定ゴールからの指令、Driveは速度上限と欠損時の出力、CameraはID照合と不正ペア拒否を担当コードの期待値で検査する。担当実装の成功を `NotImplemented` と比較する試験は不要。
 
 ## Main・Driveが待たずに実装するための入力
 
@@ -86,7 +98,13 @@ bash scripts/run-module.sh main combined-example
 
 ## Cameraの独立試験
 
-`bench:=camera bench_set:=station=mock` を起動し、 `bash scripts/test-module.sh camera`、 `bash scripts/run-module.sh camera example` を使う。同一ROSドメインから `/bench/scenario` に `{"kind":"capture"}` を1回発行する。 `CameraInputs.pair` は左右ID、取得時刻、幅・高さ、形式、ファイル長、読取専用 `resource->readEncoded()` を提供する。ペアを保持するときは `CameraOutputs.result` で同じIDを `Held` にする。 `status` で受付、取得、保持、失敗、Mock受信を確認する。保存されたCameraInfo CDRは結果ディレクトリにある。Mock受信確認は保存済みファイルを対象とし、本番地上局の永続化ACKは未実装。
+`bench:=camera bench_set:=station=mock` を起動し、 `bash scripts/test-module.sh camera`、 `bash scripts/run-module.sh camera example` を使う。同一ROSドメインから撮影要求を1回発行する。
+
+```bash
+ros2 topic pub --once /bench/scenario std_msgs/msg/String '{"data": "{\"kind\":\"capture\"}"}'
+```
+
+ `CameraInputs.pair` は左右ID、取得時刻、幅・高さ、形式、ファイル長、読取専用 `resource->readEncoded()` を提供する。ペアを保持するときは `CameraOutputs.result` で同じIDを `Held` にする。 `status` で受付、取得、保持、失敗、Mock受信を確認する。保存されたCameraInfo CDRは結果ディレクトリにある。Mock受信確認は保存済みファイルを対象とし、本番地上局の永続化ACKは未実装。
 
 ## 別PCでの確認手順
 

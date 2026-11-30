@@ -10,10 +10,16 @@
 
 int main() {
     using namespace ino;
-    CHECK(MainScaffold{}.update({}, 0).diagnostic == Error::NotImplemented);
-    CHECK(!MainScaffold{}.update({}, 0).drive.enable);
-    CHECK(!DriveScaffold{}.update({}, 0).motor_pwm);
-    CHECK(CameraScaffold{}.update({}, 0).result.state == EventState::Pending);
+    // Check pristine output defaults independently of the editable controllers.
+    const MainOutputs main_defaults;
+    const DriveOutputs drive_defaults;
+    const CameraOutputs camera_defaults;
+    CHECK(main_defaults.diagnostic == Error::NotImplemented);
+    CHECK(!main_defaults.drive.enable && !main_defaults.capture && !main_defaults.deploy);
+    CHECK(drive_defaults.diagnostic == Error::NotImplemented);
+    CHECK(!drive_defaults.motor_pwm && !drive_defaults.simulated_twist);
+    CHECK(camera_defaults.diagnostic == Error::NotImplemented);
+    CHECK(camera_defaults.result.state == EventState::Pending);
     CHECK(wrapAngleRad(pi) == -pi);
     CHECK(wrapAngleRad(-pi) == -pi);
     CHECK(std::abs(radToDeg(degToRad(90)) - 90) < 1e-12);

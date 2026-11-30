@@ -192,7 +192,7 @@ private:
         if (main_inputs_.camera.valid && !ino::isFresh(camera_status_at_, now, 750000000))
             main_inputs_.camera = {};
         main_inputs_.next_drive_sequence = main_sequence_ + 1;
-        auto out = main_.update(main_inputs_, dt);
+        auto out = example_ ? MainOutputs{} : main_.update(main_inputs_, dt);
         if (combined_) {
             out.diagnostic = ino::Error::None;
             out.state = ino::MissionState::Driving;
@@ -360,7 +360,7 @@ private:
                 !ino::isFresh({ino::ClockDomain::Monotonic, *track->meta.received_monotonic_ns},
                               now, 350000000))) track.reset();
         }
-        const auto out = drive_.update({command, encoder, settings_, now}, dt);
+        const auto out = example_ ? DriveOutputs{} : drive_.update({command, encoder, settings_, now}, dt);
         if (!command || event != "drive" || command->command_id != request_id) return;
         auto twist = out.diagnostic == ino::Error::None ? out.simulated_twist : std::nullopt;
         if (example_) twist = std::array<double, 2>{command->linear_mps, command->angular_radps};
@@ -430,10 +430,12 @@ private:
         }
         if (!ino::isFresh(camera_status_at_, now, 750000000)) camera_status_.valid = false;
         inputs.status = camera_status_.valid ? camera_status_ : ino::CameraStatus{};
-        if (inputs.pair && example_ && (*inputs.pair)[0].resource->readEncoded() &&
-            (*inputs.pair)[1].resource->readEncoded()) {
-            camera_status_.latest.state = ino::EventState::Held;
-            std::cout << "image_retained " << id;
+        if (example_) {
+            if (inputs.pair && (*inputs.pair)[0].resource->readEncoded() &&
+                (*inputs.pair)[1].resource->readEncoded()) {
+                camera_status_.latest.state = ino::EventState::Held;
+                std::cout << "image_retained " << id;
+            }
             return;
         }
         const auto out = camera_.update(inputs, dt);

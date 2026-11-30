@@ -1,5 +1,7 @@
 import subprocess
 import sys
+from pathlib import Path
+import tempfile
 
 
 def run(role, mode, lines):
@@ -15,15 +17,20 @@ def drive(now, request, sent, limits='0.1 0'):
 sensors = 'sensors 0 100 0 0 0 9.8 0 0 0 0 0'
 assert run('main', 'example', [f'100 {sensors}', f'101 {sensors}', '102 idle']) == [
     'capture 1', '', '']
-assert run('main', 'template', [f'100 {sensors}']) == ['status NotImplemented']
-assert run('drive', 'template', [drive(20, 1, 19)]) == ['status NotImplemented']
 assert run('drive', 'example', [
     drive(20, 1, 19), drive(21, 1, 19), drive(22, 2, 21, 'nan 0'),
     drive(23, 3, 24), drive(250000030, 4, 29), drive(250000031, 5, 250000030),
     '250000032 reset', '250000033 idle',
 ]) == ['motor 1 0.10000000000000001 0', '', '', '', '', 'motor 5 0.10000000000000001 0', '', '']
-assert run('camera', 'template', ['100 capture_request 1', '101 capture_request 1']) == [
-    'status NotImplemented', '']
+with tempfile.TemporaryDirectory() as directory:
+    left, right = (Path(directory) / name for name in ('left.png', 'right.png'))
+    # The native worker consumes encoded bytes. PNG parsing belongs to the ROS bridge.
+    left.write_bytes(b'left')
+    right.write_bytes(b'right')
+    pair = f'{bytes(left).hex()} 1 1 4 {bytes(right).hex()} 1 1 5'
+    assert run('camera', 'example', [
+        '100 capture_request 1', f'101 capture 1 99 7 {pair}', '102 image_received 1',
+    ]) == ['', 'image_retained 1', '']
 
 
 def main_snapshot(now, *, bench=22, started=10, received=None, deployed=1, gps=True):
