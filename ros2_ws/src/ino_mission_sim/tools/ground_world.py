@@ -95,6 +95,18 @@ def generate(cfg, out):
     body = model.find("link[@name='base_link']")
     body.find('gravity').text='true'
     element(world,'plugin',filename='gz-sim-imu-system',name='gz::sim::systems::Imu')
+    spherical = element(world, 'spherical_coordinates')
+    for key, value in dict(surface_model='EARTH_WGS84', world_frame_orientation='ENU',
+                           latitude_deg=30.4, longitude_deg=130.9, elevation=0,
+                           heading_deg=0).items():
+        element(spherical, key, value)
+    element(world, 'plugin', filename='gz-sim-navsat-system', name='gz::sim::systems::NavSat')
+    gnss = element(body, 'sensor', name='ground_gnss', type='navsat')
+    element(gnss, 'always_on', 'true')
+    element(gnss, 'update_rate', 10)
+    element(gnss, 'topic', '/ground/gnss')
+    element(gnss, 'gz_frame_id', 'base_link')
+    element(gnss, 'navsat')
     imu=element(body,'sensor',name='ground_imu',type='imu')
     element(imu,'always_on','true');element(imu,'update_rate',imu_hz);element(imu,'topic','/ground/imu')
     element(imu,'gz_frame_id','base_link');element(imu,'imu')

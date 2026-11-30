@@ -4,6 +4,7 @@
 #include "DriveScaffold.h"
 #include "ino/safety.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -13,6 +14,16 @@
 namespace {
 struct BenchImage : ino::ImageResource {
     explicit BenchImage(std::string path) : path(std::move(path)) {}
+    std::optional<std::vector<std::uint8_t>> readEncoded() const override {
+        constexpr std::size_t max_bytes = 16 * 1024 * 1024;
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file || file.tellg() <= 0 || file.tellg() > static_cast<std::streamoff>(max_bytes))
+            return std::nullopt;
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file.tellg()));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) return std::nullopt;
+        return bytes;
+    }
     std::string path;
 };
 
@@ -25,9 +36,19 @@ std::string decodePath(const std::string& hex) {
     return path;
 }
 
+ino::EventState eventState(const std::string& state) {
+    if (state == "accepted") return ino::EventState::Accepted;
+    if (state == "acquired") return ino::EventState::Acquired;
+    if (state == "held") return ino::EventState::Held;
+    if (state == "transferred") return ino::EventState::Transferred;
+    if (state == "failed") return ino::EventState::Failed;
+    return ino::EventState::Pending;
+}
+
 class Worker {
 public:
-    Worker(std::string role, bool example) : role_(std::move(role)), example_(example) {}
+    Worker(std::string role, const std::string& mode)
+        : role_(std::move(role)), example_(mode != "template"), combined_(mode == "combined-example") {}
 
     void tick(std::istream& in) {
         std::int64_t now_ns{};
@@ -40,6 +61,8 @@ public:
             drive_ = {};
             camera_ = {};
             main_inputs_ = {};
+            camera_status_ = {};
+            main_gate_.invalidate();
             previous_ = now_ns;
             return;
         }
@@ -112,6 +135,25 @@ private:
                     main_inputs_.goal = position;
                 }
             }
+            std::uint64_t sender{}, receiver{};
+            std::int64_t started{}, gnss_stamp{}, gnss_received{};
+            int gnss_source{};
+            if (in >> sender >> receiver >> started >> bench_capture_id_ >> gnss_source >> gnss_stamp >> gnss_received) {
+                if (receiver != main_bench_boot_) {
+                    main_gate_.begin({1, sender, receiver}, {ino::ClockDomain::Monotonic, started}, true);
+                    main_bench_boot_ = receiver;
+                    deploy_sent_ = false;
+                    main_sequence_ = 0;
+                    sent_main_sequence_ = 0;
+                }
+                main_inputs_.drive_session = {1, sender, receiver};
+                if (sensors.gnss.meta.valid && gnss_source == 2) {
+                    sensors.gnss.meta.source = ino::Source::Gazebo;
+                    sensors.gnss.meta.stamp = {ino::ClockDomain::Simulation, gnss_stamp};
+                    sensors.gnss.meta.received_monotonic_ns = gnss_received;
+                }
+                readStatus(in);
+            }
             main_inputs_.virtual_release_confirmed = release == 1;
             main_inputs_.virtual_landing_confirmed = landing == 1;
             main_inputs_.virtual_deployment_confirmed = parsed && deployed == 1;
@@ -122,34 +164,125 @@ private:
                      ino::isFresh({ino::ClockDomain::Monotonic, *meta.received_monotonic_ns},
                                   now, 750000000);
         main_inputs_.sensors.attitude.meta.valid &= meta.valid;
-        main_inputs_.sensors.gnss.meta.valid &= meta.valid;
-        const auto out = main_.update(main_inputs_, dt);
+        auto& gnss = main_inputs_.sensors.gnss.meta;
+        if (gnss.source == ino::Source::Gazebo)
+            gnss.valid &= gnss.stamp.ns >= 0 && gnss.received_monotonic_ns &&
+                ino::isFresh({ino::ClockDomain::Monotonic, *gnss.received_monotonic_ns}, now, 750000000);
+        auto& drive_status = main_inputs_.drive;
+        drive_status.valid &= drive_status.received_monotonic_ns &&
+            ino::isFresh({ino::ClockDomain::Monotonic, *drive_status.received_monotonic_ns}, now, 350000000);
+        if (!drive_status.valid) drive_status = {};
+        if (!meta.valid) main_inputs_.camera = {};
+        main_inputs_.next_drive_sequence = main_sequence_ + 1;
+        auto out = main_.update(main_inputs_, dt);
+        if (combined_) {
+            out.diagnostic = ino::Error::None;
+            out.state = ino::MissionState::Driving;
+            if (!main_inputs_.virtual_deployment_confirmed) {
+                out.deploy = ino::DeployRequest{{}, 1, 300, true, true};
+            } else {
+                if (!demo_start_) demo_start_ = now.ns;
+                if (now.ns - *demo_start_ < 2000000000)
+                    out.drive = main_inputs_.makeDriveCommand(0.06, 0);
+                else
+                    out.stop_request = ino::Stop::Normal;
+            }
+        }
         mission_finished_ |= out.state == ino::MissionState::Finished;
-        if (example_ && meta.valid && !captured_) {
+        const ino::DrivePermit permit{main_inputs_.virtual_release_confirmed,
+            main_inputs_.virtual_landing_confirmed, main_inputs_.virtual_deployment_confirmed,
+            false, false, main_inputs_.mode};
+        const bool explicit_stop = out.stop_request.has_value() || mission_finished_ ||
+                                   out.state == ino::MissionState::SafeStop;
+        if ((out.stop_request && *out.stop_request != ino::Stop::Normal) ||
+            out.state == ino::MissionState::SafeStop || mission_finished_)
+            main_stop_latched_ = true;
+        const auto& cmd = out.drive;
+        const bool can_drive = !explicit_stop && !main_stop_latched_ && out.diagnostic == ino::Error::None &&
+            out.state == ino::MissionState::Driving && meta.valid && gnss.valid &&
+            main_inputs_.sensors.attitude.meta.valid && permit.ready() &&
+            cmd.enable && cmd.command_id == cmd.header.sequence && cmd.header.sequence > sent_main_sequence_;
+        if (can_drive && main_gate_.accept(cmd, now, permit, limits_)) {
+            main_active_ = true;
+            main_sequence_ = std::max(main_sequence_, cmd.header.sequence);
+            emitMain("drive", cmd);
+            std::cout << ' ' << cmd.linear_mps << ' ' << cmd.angular_radps;
+        } else if (main_active_ || (explicit_stop && !stop_sent_)) {
+            main_gate_.invalidate();
+            main_active_ = false;
+            stop_sent_ = explicit_stop;
+            const auto stop = main_inputs_.makeDriveCommand(0, 0);
+            if (stop.header.session.receiver_boot_id) {
+                emitMain("stop", stop);
+                if (mission_finished_) std::cout << " finished";
+                else if (out.stop_request == ino::Stop::Emergency) std::cout << " emergency";
+                else std::cout << (main_stop_latched_ ? " safe" : " normal");
+            }
+        } else if (!combined_ && example_ && meta.valid && !captured_) {
             captured_ = true;
-            std::cout << "capture 1";
+            std::cout << "capture " << bench_capture_id_ + 1;
         } else if (out.diagnostic == ino::Error::None && out.deploy && !deploy_sent_ &&
-                   out.deploy->request_id && out.deploy->release_confirmed && out.deploy->landing_confirmed &&
-                   main_inputs_.virtual_release_confirmed && main_inputs_.virtual_landing_confirmed &&
-                   !main_inputs_.virtual_deployment_confirmed) {
+                   out.deploy->request_id && out.deploy->timeout_ms &&
+                   out.deploy->release_confirmed && out.deploy->landing_confirmed &&
+                   permit.release_confirmed && permit.landing_confirmed && !explicit_stop &&
+                   !main_inputs_.virtual_deployment_confirmed && main_inputs_.drive_session.receiver_boot_id) {
             deploy_sent_ = true;
-            std::cout << "deploy";
-        } else if (out.diagnostic == ino::Error::None && meta.valid &&
-                   main_inputs_.virtual_release_confirmed && main_inputs_.virtual_landing_confirmed &&
-                   main_inputs_.virtual_deployment_confirmed &&
-                   !mission_finished_ && out.state != ino::MissionState::SafeStop &&
-                   main_inputs_.sensors.gnss.meta.valid && main_inputs_.sensors.attitude.meta.valid &&
-                   out.drive.enable && limits_.allows(out.drive.linear_mps, out.drive.angular_radps)) {
-            std::cout << "drive " << out.drive.linear_mps << ' ' << out.drive.angular_radps;
-        } else if (!example_ && out.diagnostic == ino::Error::NotImplemented && event == "sensors") {
-            std::cout << "status NotImplemented";
+            emitMain("deploy", main_inputs_.makeDriveCommand(0, 0,
+                     std::min(out.deploy->timeout_ms, ino::command_lifetime_ms)));
+            std::cout << ' ' << out.deploy->request_id;
+        } else if (out.diagnostic == ino::Error::None && out.capture && !explicit_stop &&
+                   out.capture->capture_id > std::max(last_capture_, bench_capture_id_)) {
+            last_capture_ = out.capture->capture_id;
+            std::cout << "capture " << last_capture_;
+        } else if (!example_ && out.diagnostic != ino::Error::None && event == "sensors") {
+            std::cout << "status " << (out.diagnostic == ino::Error::NotImplemented ?
+                                       "NotImplemented" : "controller fault");
+        }
+        if (!explicit_stop) stop_sent_ = false;
+    }
+
+    void emitMain(const char* action, const ino::DriveCommand& cmd) {
+        const auto& h = cmd.header;
+        main_sequence_ = sent_main_sequence_ = h.sequence;
+        std::cout << action << ' ' << h.version << ' ' << h.session.mission_id << ' '
+                  << h.session.sender_boot_id << ' ' << h.session.receiver_boot_id << ' '
+                  << h.sequence << ' ' << h.stamp.ns << ' ' << cmd.valid_for_ms;
+    }
+
+    void readStatus(std::istream& in) {
+        auto& drive = main_inputs_.drive;
+        auto& camera = main_inputs_.camera;
+        drive = {};
+        camera = {};
+        int present{};
+        if (in >> present && present == 1) {
+            std::int64_t received{};
+            double linear{}, angular{};
+            if (!(in >> received >> linear >> angular)) return;
+            drive.received_monotonic_ns = received;
+            drive.commanded_linear_mps = linear;
+            drive.commanded_angular_radps = angular;
+            drive.valid = true;
+            drive.stop = ino::Stop::Normal;
+        }
+        if (in >> present && present == 1) {
+            std::string state;
+            std::uint32_t slots{};
+            if (in >> camera.latest.capture_id >> state >> slots >> camera.ready >> camera.station_received) {
+                camera.latest.state = eventState(state);
+                camera.free_slots = slots;
+                camera.valid = true;
+                if (camera.latest.state == ino::EventState::Failed)
+                    camera.latest.error = ino::Error::CaptureFailed;
+            }
         }
     }
 
     void driveTick(std::istream& in, const std::string& event, ino::Stamp now, float dt) {
         const ino::DrivePermit permit{true, true, true, false, false, ino::Mode::Basic};
         std::uint64_t request_id{};
-        ino::EncoderData encoder;
+        auto& encoder = encoder_;
+        auto& settings = settings_;
         if (event == "drive") {
             std::uint64_t boot{}, receiver{};
             std::int64_t started{}, stamp{}, encoder_stamp{};
@@ -164,18 +297,29 @@ private:
                 receiver_ = receiver;
                 gate_.begin({1, boot, receiver}, {ino::ClockDomain::Monotonic, started}, true);
             }
+            std::int64_t encoder_received{};
+            double width{}, linear_limit{}, angular_limit{};
+            encoder = {};
+            settings = {};
+            in >> encoder_received >> width >> linear_limit >> angular_limit;
+            if (std::isfinite(width) && width > 0) settings.track_width_m = width;
+            if (std::isfinite(linear_limit) && linear_limit > 0) settings.max_linear_mps = linear_limit;
+            if (std::isfinite(angular_limit) && angular_limit > 0) settings.max_angular_radps = angular_limit;
             if (encoder_stamp >= 0 && std::isfinite(odometry)) {
                 encoder.meta.source = ino::Source::Gazebo;
                 encoder.meta.valid = true;
                 encoder.meta.stamp = {ino::ClockDomain::Simulation, encoder_stamp};
                 encoder.odometry_mps = odometry;
+                if (encoder_received > 0) encoder.meta.received_monotonic_ns = encoder_received;
             }
             gate_.accept({{ino::protocol_version, {1, boot, receiver}, request_id,
                           {ino::ClockDomain::Monotonic, stamp}},
                          request_id, linear, angular, 250, true}, now, permit, limits_);
         }
         const auto command = gate_.output(now, permit);
-        const auto out = drive_.update({command, encoder, {}, now}, dt);
+        encoder.meta.valid &= encoder.meta.received_monotonic_ns &&
+            ino::isFresh({ino::ClockDomain::Monotonic, *encoder.meta.received_monotonic_ns}, now, 350000000);
+        const auto out = drive_.update({command, encoder, settings, now}, dt);
         if (!command || event != "drive" || command->command_id != request_id) return;
         auto twist = out.diagnostic == ino::Error::None ? out.simulated_twist : std::nullopt;
         if (example_) twist = std::array<double, 2>{command->linear_mps, command->angular_radps};
@@ -190,33 +334,76 @@ private:
         inputs.now = now;
         std::uint64_t id{};
         std::string left, right;
-        if (event == "capture" && in >> id >> left >> right && id > last_capture_) {
-            last_capture_ = id;
-            inputs.request = ino::CaptureRequest{{}, id, 0, {}};
-            const auto l = decodePath(left), r = decodePath(right);
-            if (!l.empty() && !r.empty() && l != r) {
-                inputs.pair.emplace();
-                auto& pair = *inputs.pair;
-                pair[0].metadata.capture_id = pair[1].metadata.capture_id = id;
-                pair[1].metadata.side = ino::ImageSide::Right;
-                pair[0].resource = std::make_shared<BenchImage>(l);
-                pair[1].resource = std::make_shared<BenchImage>(r);
-                if (example_ && std::ifstream(l, std::ios::binary) && std::ifstream(r, std::ios::binary)) {
-                    std::cout << "image_retained " << id;
-                    return;
+        if (event == "capture" && in >> id && id >= last_capture_) {
+            std::int64_t stamp{};
+            std::uint32_t slots{};
+            std::array<ino::ImageHandle, 2> pair;
+            if (in >> stamp >> slots) {
+                bool valid = true;
+                for (std::size_t index = 0; index < pair.size(); ++index) {
+                    auto& image = pair[index];
+                    auto& meta = image.metadata;
+                    std::string path;
+                    if (!(in >> path >> meta.width >> meta.height >> meta.size_bytes)) {
+                        valid = false;
+                        break;
+                    }
+                    path = decodePath(path);
+                    valid &= !path.empty() && meta.width && meta.height && meta.size_bytes;
+                    meta.capture_id = meta.pair_id = id;
+                    meta.side = index == 0 ? ino::ImageSide::Left : ino::ImageSide::Right;
+                    meta.acquired_at = {ino::ClockDomain::Simulation, stamp};
+                    meta.format = "png";
+                    image.resource = std::make_shared<BenchImage>(path);
+                }
+                if (valid) {
+                    inputs.pair = std::move(pair);
+                    last_capture_ = id;
+                    camera_status_.latest = {id, ino::EventState::Acquired, ino::Error::None};
+                    camera_status_.free_slots = slots;
                 }
             }
+        } else if ((event == "capture_request" || event == "capture_failed" || event == "image_received") &&
+                   in >> id && id >= last_capture_) {
+            if (event == "capture_request" && id == last_capture_) return;
+            last_capture_ = id;
+            if (event == "capture_request") {
+                inputs.request = ino::CaptureRequest{{}, id, 15000, {}};
+                camera_status_.latest = {id, ino::EventState::Accepted, ino::Error::None};
+                camera_status_.station_received = false;
+            } else if (event == "capture_failed") {
+                camera_status_.latest = {id, ino::EventState::Failed, ino::Error::CaptureFailed};
+            } else {
+                camera_status_.latest = {id, ino::EventState::Transferred, ino::Error::None};
+                camera_status_.station_received = true;
+            }
+        }
+        camera_status_.valid = camera_status_.latest.capture_id != 0;
+        inputs.status = camera_status_;
+        if (inputs.pair && example_ && (*inputs.pair)[0].resource->readEncoded() &&
+            (*inputs.pair)[1].resource->readEncoded()) {
+            camera_status_.latest.state = ino::EventState::Held;
+            std::cout << "image_retained " << id;
+            return;
         }
         const auto out = camera_.update(inputs, dt);
         if (inputs.pair && out.diagnostic == ino::Error::None &&
-            out.result.state == ino::EventState::Held && out.result.capture_id == id)
+            out.result.state == ino::EventState::Held && out.result.capture_id == id) {
+            camera_status_.latest.state = ino::EventState::Held;
             std::cout << "image_retained " << id;
-        else if (inputs.request && out.diagnostic == ino::Error::NotImplemented)
+        } else if ((inputs.request || inputs.pair) && out.diagnostic == ino::Error::NotImplemented)
             std::cout << "status NotImplemented";
     }
 
     std::string role_;
-    bool example_, captured_{}, deploy_sent_{}, mission_finished_{};
+    bool example_, combined_, captured_{}, deploy_sent_{}, mission_finished_{};
+    bool main_active_{}, main_stop_latched_{}, stop_sent_{};
+    std::uint64_t main_bench_boot_{}, main_sequence_{}, sent_main_sequence_{}, bench_capture_id_{};
+    std::optional<std::int64_t> demo_start_;
+    ino::DriveGate main_gate_;
+    ino::CameraStatus camera_status_;
+    ino::DriveSettings settings_;
+    ino::EncoderData encoder_;
     std::optional<std::int64_t> previous_;
     std::uint64_t boot_{}, receiver_{}, last_capture_{};
     const ino::VelocityLimits limits_{0.2, 0.5};
@@ -232,8 +419,8 @@ int main(int argc, char** argv) {
     if (argc != 3) return 2;
     const std::string role = argv[1], mode = argv[2];
     if ((role != "main" && role != "drive" && role != "camera") ||
-        (mode != "template" && mode != "example")) return 2;
-    Worker worker(role, mode == "example");
+        (mode != "template" && mode != "example" && mode != "combined-example")) return 2;
+    Worker worker(role, mode);
     std::cout << std::setprecision(17);
     std::string line;
     while (std::getline(std::cin, line)) {

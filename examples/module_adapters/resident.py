@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import struct
 import subprocess
 import time
 
@@ -27,6 +28,24 @@ def integer(value):
     if type(value) is not int or not 0 <= value < 2**63:
         raise ValueError('expected nonnegative 63-bit integer')
     return str(value)
+
+
+def drive_settings(data):
+    settings = data.get('drive_settings') or {}
+    return [number(settings.get(key) or 0) for key in
+            ('track_width_m', 'max_linear_mps', 'max_angular_radps')]
+
+
+def image_fields(filename):
+    path = Path(filename)
+    with path.open('rb') as stream:
+        header = stream.read(24)
+    if header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR' or len(header) != 24:
+        raise ValueError('expected PNG image')
+    width, height = struct.unpack('>II', header[16:])
+    if not width or not height:
+        raise ValueError('invalid PNG dimensions')
+    return [os.fsencode(path).hex(), integer(width), integer(height), integer(path.stat().st_size)]
 
 
 class Bridge:
@@ -87,7 +106,9 @@ class Bridge:
             if data['version'] != 1 or data['role'] != self.role:
                 raise ValueError('incompatible bench message')
             kind = data['kind']
-            if self.role == 'drive' and kind == 'drive_request':
+            if self.role == 'drive' and kind == 'stop':
+                self.invalidate()
+            elif self.role == 'drive' and kind == 'drive_request':
                 boot = data['boot_id']
                 if boot in self.retired_boots:
                     raise ValueError('retired bench session')
@@ -103,9 +124,13 @@ class Bridge:
                     integer(data['issued_ns']), integer(data['request_id']),
                     number(data['linear_mps']), number(data['angular_radps']),
                     integer(encoder['stamp_ns']) if 'stamp_ns' in encoder else '-1',
-                    number(encoder.get('forward_mps', 0))]))
+                    number(encoder.get('forward_mps', 0)),
+                    integer(encoder.get('received_monotonic_ns', 0)), *drive_settings(data)]))
             elif self.role == 'main' and kind == 'sensors':
-                imu = data['sensors']['imu']
+                imu = data['sensors'].get('imu')
+                if not imu:
+                    self.invalidate()
+                    return
                 if imu['source'] != 'gazebo':
                     raise ValueError('unsupported IMU source')
                 values = imu['acceleration_mps2'] + imu['angular_radps']
@@ -117,9 +142,10 @@ class Bridge:
                 fixture = mechanism.get('value', {}) if mechanism.get('source') == 'manual_fixture' and mechanism.get('valid') is True else {}
                 if not isinstance(fixture, dict):
                     raise ValueError('mechanism fixture must be an object')
-                goal = fixture.get('goal_wgs84')
+                goal = data.get('goal_wgs84') or fixture.get('goal_wgs84')
                 goal_geo = [number(value) for value in goal] if isinstance(goal, list) and len(goal) == 3 else []
-                if gnss.get('source') == 'manual_fixture' and gnss.get('valid') is True:
+                gnss_source = {'manual_fixture': '1', 'gazebo_navsat': '2'}.get(gnss.get('source'), '0')
+                if gnss_source != '0' and gnss.get('valid') is True:
                     geo = [number(gnss['value'][key]) for key in ('latitude_deg', 'longitude_deg', 'altitude_m')]
                 else:
                     geo = []
@@ -132,15 +158,36 @@ class Bridge:
                     '1' if quat else '0', *quat, '1' if geo else '0', *geo,
                     '1' if fixture.get('release_confirmed') is True else '0',
                     '1' if fixture.get('landing_confirmed') is True else '0',
-                    '1' if goal_geo else '0', *goal_geo])
+                    '1' if goal_geo else '0', *goal_geo,
+                    integer(self.receiver), integer(data['bench_boot_id']),
+                    integer(data['bench_started_ns']), integer(data['last_capture_id']),
+                    gnss_source,
+                    integer(gnss['stamp_ns']) if gnss.get('stamp_ns') is not None else '-1',
+                    integer(gnss.get('received_monotonic_ns', 0)),
+                    *self.status_fields(data)])
             elif self.role == 'camera' and kind == 'capture_input':
                 self.events.append('capture ' + ' '.join([
-                    integer(data['capture_id']),
-                    os.fsencode(data['images']['left']).hex(),
-                    os.fsencode(data['images']['right']).hex()]))
-        except (KeyError, TypeError, ValueError, OverflowError) as error:
+                    integer(data['capture_id']), integer(data['stamp_ns']), integer(data['free_slots']),
+                    *image_fields(data['images']['left']), *image_fields(data['images']['right'])]))
+            elif self.role == 'camera' and kind in ('capture_request', 'capture_failed', 'image_received'):
+                self.events.append(f"{kind} {integer(data['capture_id'])}")
+        except (KeyError, TypeError, ValueError, OverflowError, OSError) as error:
             self.invalidate()
             self.node.get_logger().warning(f'bench input rejected: {error}')
+
+    @staticmethod
+    def status_fields(data):
+        drive = data.get('drive_status')
+        camera = data.get('camera_status')
+        fields = ['1' if drive else '0']
+        if drive:
+            fields.extend([integer(drive['received_monotonic_ns']), number(drive['linear_mps']),
+                           number(drive['angular_radps'])])
+        fields.append('1' if camera else '0')
+        if camera:
+            fields.extend([integer(camera['capture_id']), camera['state'], integer(camera['free_slots']),
+                           str(int(camera['ready'] is True)), str(int(camera['station_received'] is True))])
+        return fields
 
     def clock_running(self, now):
         return self.progress is not None and now - self.progress < 200_000_000
@@ -182,12 +229,19 @@ class Bridge:
         kind, *values = fields
         if kind in ('capture', 'image_retained'):
             payload = {'capture_id': int(values[0])}
-        elif kind in ('motor', 'drive'):
+        elif kind == 'motor':
             payload = {'linear_mps': float(values[-2]), 'angular_radps': float(values[-1])}
-            if kind == 'motor':
-                payload['request_id'] = int(values[0])
-        elif kind == 'deploy':
-            payload = {'release_confirmed': True, 'landing_confirmed': True}
+            payload['request_id'] = int(values[0])
+        elif kind in ('drive', 'stop', 'deploy'):
+            keys = ('protocol', 'mission', 'sender_boot', 'receiver_boot', 'sequence',
+                    'issued_ns', 'valid_for_ms')
+            payload = dict(zip(keys, map(int, values[:len(keys)]), strict=True))
+            if kind == 'drive':
+                payload.update(linear_mps=float(values[7]), angular_radps=float(values[8]))
+            elif kind == 'stop':
+                payload['reason'] = values[7]
+            else:
+                payload.update(release_confirmed=True, landing_confirmed=True, request_id=int(values[7]))
         elif kind == 'status':
             payload = {'detail': ' '.join(values)}
         else:
@@ -209,7 +263,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('role', choices=('main', 'drive', 'camera'))
     parser.add_argument('binary', type=Path)
-    parser.add_argument('mode', choices=('template', 'example'))
+    parser.add_argument('mode', choices=('template', 'example', 'combined-example'))
     args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node(f'ino_sdk_{args.role}')

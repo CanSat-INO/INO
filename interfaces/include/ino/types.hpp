@@ -106,6 +106,9 @@ struct DriveStatus {
     Stop stop{Stop::Normal};
     Error fault{Error::None};
     bool moving{}, deployed{};
+    bool valid{};
+    std::optional<double> commanded_linear_mps, commanded_angular_radps;
+    std::optional<std::int64_t> received_monotonic_ns;
     Stamp measured_at;
 };
 enum class EventState { Pending, Accepted, Running, Acquired, Held, Transferred, Complete, Failed };
@@ -138,6 +141,7 @@ struct ImageMetadata {
 class ImageResource {
 public:
     virtual ~ImageResource() = default;
+    virtual std::optional<std::vector<std::uint8_t>> readEncoded() const = 0;
 };
 struct ImageHandle { ImageMetadata metadata; std::shared_ptr<const ImageResource> resource; };
 struct CaptureResult {
@@ -145,7 +149,12 @@ struct CaptureResult {
     EventState state{EventState::Pending};
     Error error{Error::None};
 };
-struct CameraStatus { CaptureResult latest; std::optional<std::uint32_t> free_slots; bool ready{}; };
+struct CameraStatus {
+    CaptureResult latest;
+    std::optional<std::uint32_t> free_slots;
+    bool ready{}, valid{};
+    bool station_received{}; // Virtual receipt only when explicitly acknowledged.
+};
 struct GoalPosition {
     std::uint64_t id{};
     std::optional<Geographic> wgs84;

@@ -22,5 +22,5 @@ assert run('drive', 'example', [
     drive(23, 3, 24), drive(250000030, 4, 29), drive(250000031, 5, 250000030),
     '250000032 reset', '250000033 idle',
 ]) == ['motor 1 0.10000000000000001 0', '', '', '', '', 'motor 5 0.10000000000000001 0', '', '']
-assert run('camera', 'template', ['100 capture 1 6c 72', '101 capture 1 6c 72']) == [
+assert run('camera', 'template', ['100 capture_request 1', '101 capture_request 1']) == [
     'status NotImplemented', '']

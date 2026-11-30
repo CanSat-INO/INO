@@ -5,6 +5,7 @@
 struct CameraInputs {
     std::optional<ino::CaptureRequest> request;
     std::optional<std::array<ino::ImageHandle, 2>> pair; ino::Stamp now;
+    ino::CameraStatus status;
 };
 struct CameraOutputs {
     ino::CaptureResult result;
