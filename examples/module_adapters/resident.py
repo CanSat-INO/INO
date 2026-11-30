@@ -1,0 +1,214 @@
+"""Bridge bench v1 JSON to a persistent native worker on the same Linux host."""
+import argparse
+from collections import deque
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import select
+import subprocess
+import time
+
+import rclpy
+from rclpy.clock import Clock, ClockType
+from rclpy.executors import ExternalShutdownException
+from rclpy.qos import qos_profile_sensor_data
+from rosgraph_msgs.msg import Clock as ClockMessage
+from std_msgs.msg import String
+
+
+def number(value):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError('expected finite number')
+    return str(value)
+
+
+def integer(value):
+    if type(value) is not int or not 0 <= value < 2**63:
+        raise ValueError('expected nonnegative 63-bit integer')
+    return str(value)
+
+
+class Bridge:
+    def __init__(self, node, args):
+        self.node = node
+        self.role = args.role
+        self.topic = f'/bench/{self.role}/input'
+        self.output = node.create_publisher(String, f'/bench/{self.role}/output', 20)
+        self.receiver = secrets.randbits(63) or 1
+        self.accept_after = time.monotonic_ns()
+        self.latest = None
+        self.events = deque(maxlen=8)
+        self.stamp = None
+        self.progress = None
+        self.reset = False
+        self.publisher = None
+        self.boot = None
+        self.retired_boots = set()
+        self.process = subprocess.Popen(
+            [str(args.binary.resolve(strict=True)), args.role, args.mode],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        node.create_subscription(String, self.topic, self.receive, 20)
+        node.create_subscription(ClockMessage, '/clock', self.clock, qos_profile_sensor_data)
+        node.create_timer(0.05, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def clock(self, message):
+        stamp = message.clock.sec * 10**9 + message.clock.nanosec
+        if self.stamp is not None and stamp < self.stamp:
+            self.invalidate()
+        if self.stamp != stamp:
+            self.progress = time.monotonic_ns()
+        self.stamp = stamp
+
+    def invalidate(self):
+        self.accept_after = time.monotonic_ns()
+        self.latest = None
+        self.events.clear()
+        self.reset = True
+
+    def receive(self, message: String, info):
+        now = time.monotonic_ns()
+        if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
+            self.invalidate()
+            return
+        publisher = bytes(info.publisher_gid)
+        if self.publisher is not None and publisher != self.publisher:
+            self.invalidate()
+        self.publisher = publisher
+        try:
+            data = json.loads(message.data)
+            if data['version'] != 1 or data['role'] != self.role:
+                raise ValueError('incompatible bench message')
+            kind = data['kind']
+            if self.role == 'drive' and kind == 'drive_request':
+                boot = data['boot_id']
+                if boot in self.retired_boots:
+                    raise ValueError('retired bench session')
+                if self.boot is not None and boot != self.boot:
+                    self.retired_boots.add(self.boot)
+                    self.invalidate()
+                self.boot = boot
+                if type(data['issued_ns']) is not int or data['issued_ns'] < self.accept_after:
+                    return
+                encoder = data.get('encoder') or {}
+                self.latest = ('drive ' + ' '.join([
+                    integer(boot), integer(self.receiver), integer(data['started_ns']),
+                    integer(data['issued_ns']), integer(data['request_id']),
+                    number(data['linear_mps']), number(data['angular_radps']),
+                    integer(encoder['stamp_ns']) if 'stamp_ns' in encoder else '-1',
+                    number(encoder.get('forward_mps', 0))]))
+            elif self.role == 'main' and kind == 'sensors':
+                imu = data['sensors']['imu']
+                if imu['source'] != 'gazebo':
+                    raise ValueError('unsupported IMU source')
+                values = imu['acceleration_mps2'] + imu['angular_radps']
+                if len(values) != 6:
+                    raise ValueError('invalid IMU axes')
+                orientation = imu.get('orientation_xyzw')
+                gnss = data['sensors'].get('gnss') or {}
+                mechanism = data['sensors'].get('mechanism') or {}
+                fixture = mechanism.get('value', {}) if mechanism.get('source') == 'manual_fixture' and mechanism.get('valid') is True else {}
+                if not isinstance(fixture, dict):
+                    raise ValueError('mechanism fixture must be an object')
+                goal = fixture.get('goal_wgs84')
+                goal_geo = [number(value) for value in goal] if isinstance(goal, list) and len(goal) == 3 else []
+                if gnss.get('source') == 'manual_fixture' and gnss.get('valid') is True:
+                    geo = [number(gnss['value'][key]) for key in ('latitude_deg', 'longitude_deg', 'altitude_m')]
+                else:
+                    geo = []
+                quat = ([number(value) for value in orientation]
+                        if isinstance(orientation, list) and len(orientation) == 4 else [])
+                self.latest = 'sensors ' + ' '.join([
+                    integer(imu['stamp_ns']), integer(imu['received_monotonic_ns']),
+                    '1' if data.get('deployment') == 'deployed' else '0',
+                    *(number(value) for value in values),
+                    '1' if quat else '0', *quat, '1' if geo else '0', *geo,
+                    '1' if fixture.get('release_confirmed') is True else '0',
+                    '1' if fixture.get('landing_confirmed') is True else '0',
+                    '1' if goal_geo else '0', *goal_geo])
+            elif self.role == 'camera' and kind == 'capture_input':
+                self.events.append('capture ' + ' '.join([
+                    integer(data['capture_id']),
+                    os.fsencode(data['images']['left']).hex(),
+                    os.fsencode(data['images']['right']).hex()]))
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            self.invalidate()
+            self.node.get_logger().warning(f'bench input rejected: {error}')
+
+    def clock_running(self, now):
+        return self.progress is not None and now - self.progress < 200_000_000
+
+    def tick(self):
+        now = time.monotonic_ns()
+        if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
+            self.invalidate()
+        if self.reset:
+            # Keep data received after a reset, for the next control tick.
+            event = 'reset'
+            self.reset = False
+        elif self.events:
+            event = self.events.popleft()
+        else:
+            event = self.latest or 'idle'
+            self.latest = None
+        if len(event) > 3500:
+            raise ValueError('native worker input exceeds the IPC limit')
+        self.process.stdin.write(f'{now} {event}\n'.encode('ascii'))
+        if not select.select([self.process.stdout], [], [], 0.025)[0]:
+            raise RuntimeError('native worker exceeded the 25 ms IPC budget')
+        line = os.read(self.process.stdout.fileno(), 256)
+        if line.count(b'\n') != 1 or not line.endswith(b'\n'):
+            raise RuntimeError('native worker returned an incomplete response')
+        fields = line.decode('ascii').split()
+        if not fields or event == 'reset':
+            return
+        kind, *values = fields
+        if kind in ('capture', 'image_retained'):
+            payload = {'capture_id': int(values[0])}
+        elif kind in ('motor', 'drive'):
+            payload = {'linear_mps': float(values[-2]), 'angular_radps': float(values[-1])}
+            if kind == 'motor':
+                payload['request_id'] = int(values[0])
+        elif kind == 'deploy':
+            payload = {'release_confirmed': True, 'landing_confirmed': True}
+        elif kind == 'status':
+            payload = {'detail': ' '.join(values)}
+        else:
+            raise RuntimeError('native worker returned an unknown action')
+        self.output.publish(String(data=json.dumps({'kind': kind, **payload}, allow_nan=False)))
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdin.close()
+        self.process.stdout.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('role', choices=('main', 'drive', 'camera'))
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('mode', choices=('template', 'example'))
+    args = parser.parse_args()
+    rclpy.init()
+    node = rclpy.create_node(f'ino_sdk_{args.role}')
+    bridge = None
+    try:
+        bridge = Bridge(node, args)
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        if bridge is not None:
+            bridge.close()
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

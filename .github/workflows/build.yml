@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - 'cansat/**'
+      - 'interfaces/**'
+      - 'examples/module_adapters/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'tools/module_test_lab/**'
+      - 'requirements*.txt'
+      - 'pytest.ini'
       - 'ground_station/**'
       - 'ros2_ws/**'
       - '.github/workflows/build.yml'
@@ -25,6 +32,18 @@ jobs:
       - run: pio run -d cansat/camera
       - run: pio run -d cansat/drive
       - run: pio run -d cansat/regulus_rtos
+  host-tests:
+    runs-on: ubuntu-24.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get install -y libegl1 libgl1 libxkbcommon0
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -ra
   web:
     runs-on: ubuntu-24.04
     defaults:

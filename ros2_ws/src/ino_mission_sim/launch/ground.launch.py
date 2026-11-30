@@ -73,6 +73,7 @@ def nodes(context):
             overrides = [item for item in get('bench_set').split(',') if item]
             result.append(ExecuteProcess(cmd=['python3', str(ROOT/'tools/module_bench.py'),
                 '--preset', get('bench'), '--log', str(out/'module-events.jsonl'), '--fault', get('bench_fault'),
+                *(['--manual-sensors', get('bench_manual_sensors')] if get('bench_manual_sensors') else []),
                 *[arg for item in overrides for arg in ('--set', item)]], output='screen',
                 on_exit=[EmitEvent(event=Shutdown(reason='Module bench exited'))]))
         return result
@@ -92,5 +93,5 @@ def nodes(context):
 
 def generate_launch_description():
     defaults={'config':str(ROOT/'config/ground_navigation.yaml'),'runtime':str(ROOT/'logs/ground-manual'),'gui':'true','rviz':'true', 'sensors_only':'false', 'camera_fps':'5',
-              'imu_hz':'50', 'disable':'', 'topics':'{}', 'drive':'false', 'bench':'none', 'bench_set':'', 'bench_fault':'none'}
+              'imu_hz':'50', 'disable':'', 'topics':'{}', 'drive':'false', 'bench':'none', 'bench_set':'', 'bench_fault':'none', 'bench_manual_sensors':''}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=nodes)])

@@ -12,3 +12,5 @@ cmake -S cansat/development -B /tmp/ino-dev-build
 cmake --build /tmp/ino-dev-build
 ctest --test-dir /tmp/ino-dev-build --output-on-failure
 ```
+
+C++17 の `update` を使う担当別のビルド、試験、ROS 2 接続は [SDK開発ガイド](../../docs/setup/INO_SDK.md) を参照。

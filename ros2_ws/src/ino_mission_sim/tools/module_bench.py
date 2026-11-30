@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import time
+import secrets
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
@@ -37,12 +38,15 @@ class Bench(Node):
         self.log = log
         self.fault = fault
         self.counter = 0
+        self.boot_id = secrets.randbits(63) or 1
+        self.started_ns = time.monotonic_ns()
         self.retained = OrderedDict()
         self.pending = None
         self.capture_job = None
         self.sim_stamp = None
         self.last_capture_id = 0
         self.expiries = {}
+        self.last_motor_id = 0
         self.deployment = 'undeployed'
         self.deployment_due = None
         self.sensors = manual_sensors.copy()
@@ -67,7 +71,16 @@ class Bench(Node):
 
     def clock_update(self, msg):
         stamp = (msg.clock.sec, msg.clock.nanosec)
-        if self.sim_stamp is not None and stamp < self.sim_stamp and self.capture_job:
+        reset = self.sim_stamp is not None and stamp < self.sim_stamp
+        if reset:
+            self.expiries.clear()
+            self.boot_id = secrets.randbits(63) or 1
+            self.started_ns = time.monotonic_ns()
+            for key in ('imu', 'encoder'):
+                self.sensors.pop(key, None)
+            if self.motion is not None:
+                self.motion.publish(Twist())
+        if reset and self.capture_job:
             capture_id, _, _ = self.capture_job
             if self.pending is not None:
                 self.capture.remove_pending_request(self.pending)
@@ -79,6 +92,9 @@ class Bench(Node):
     def imu(self, msg):
         self.sensors['imu'] = {'source': 'gazebo', 'frame': msg.header.frame_id,
             'stamp_ns': msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec,
+            'received_monotonic_ns': time.monotonic_ns(),
+            'orientation_xyzw': [msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w]
+                if msg.orientation_covariance[0] != -1 else None,
             'acceleration_mps2': [msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z],
             'angular_radps': [msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z]}
 
@@ -123,8 +139,9 @@ class Bench(Node):
             elif role == 'drive' and kind == 'motor':
                 request_id = data.get('request_id')
                 expiry = self.expiries.pop(request_id, 0)
-                if time.monotonic() < expiry:
+                if type(request_id) is int and request_id > self.last_motor_id and time.monotonic() < expiry:
                     self.command(data)
+                    self.last_motor_id = request_id
                 else:
                     self.send('main', 'error', detail='expired or unknown motor request')
             elif role == 'camera' and kind == 'image_retained':
@@ -175,6 +192,7 @@ class Bench(Node):
             self.expiries = {key: expiry for key, expiry in self.expiries.items() if expiry > now}
             self.expiries[self.counter] = now + 0.25
             self.send('drive', 'drive_request', request_id=self.counter,
+                      boot_id=self.boot_id, started_ns=self.started_ns, issued_ns=time.monotonic_ns(),
                       linear_mps=data['linear_mps'], angular_radps=data['angular_radps'],
                       encoder=self.sensors.get('encoder'))
 

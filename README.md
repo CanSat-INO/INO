@@ -102,3 +102,7 @@ ros2 launch ino_bringup development.launch.py
 [担当と最初の作業](docs/requirements.md) · [全体構成](docs/architecture.md) · [ミッション](docs/mission.md) · [共通仕様](interfaces/README.md) · [開発方針](docs/development_policy.md) · [ロードマップ](docs/development_roadmap.md) · [試験](docs/testing_policy.md) · [決定事項](docs/decisions.md) · [未確定事項](docs/open_questions.md) · [Test Lab](tools/module_test_lab/README_JA.md)
 
 [v1.3レビューと担当別の入口](docs/v1.3_review.md) · [要求・試験IDの追跡](docs/test_traceability.md)
+
+## INØ SDK v1.0
+
+Main・Drive・CameraのC++17担当Templateと常駐仮想Adapterの手順は [SDK開発ガイド](docs/setup/INO_SDK.md) を参照。

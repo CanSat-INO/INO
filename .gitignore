@@ -32,3 +32,5 @@ Thumbs.db
 
 # Local legacy reference sources pending redistribution review
 /ros2_ws/src/ino_mission_sim/firmware/legacy_2025/original/
+
+/.ino-sdk-build/
