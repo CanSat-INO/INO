@@ -1,0 +1,3 @@
+CanSat Simulation Updater v2
+GitHub delivery test: version B
+This file is a harmless update marker.

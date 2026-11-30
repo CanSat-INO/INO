@@ -293,6 +293,7 @@
     "tools/module_test_lab/v21_quality_core.py": "be68f7dc7867a0bd552b477959e29ee6617bfef0382d7e5a764f9fd448b8eb41",
     "tools/module_test_lab/v21_quality_tab.py": "13c23f5318890fee8258ba36825588d37d3957a3363cd658f01d905257d6588e",
     "tools/module_test_lab/v23_release_check.py": "7fee4542834fe66f33a90504a5ea765bfbe2c10d03bb10d7e58bcb50dc08f468",
-    "tools/module_test_lab/workspace_ui_state.py": "d09f80791541ec488a153ce1775946006e3a0f65feb25421426e4a0aa373c3db"
+    "tools/module_test_lab/workspace_ui_state.py": "d09f80791541ec488a153ce1775946006e3a0f65feb25421426e4a0aa373c3db",
+    "tools/module_test_lab/updater_delivery_test.txt": "6205c1186d05bfc499384c36883928fed856c44dc0c7dfc3ee4dfd27c5d475c6"
   }
 }
