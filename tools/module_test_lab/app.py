@@ -32,6 +32,7 @@ from v21_quality_tab import QualityV21Tab
 from simulation_common_tab import SimulationCommonTab
 from camera_sim_tab import CameraSimTab
 from mission_sim_tab import MissionSimTab
+from takezaki_field_tab import TakezakiFieldTab
 from experiment_management_tab import ExperimentManagementTab
 from landing_sim import Config, SCENARIOS, make_trace, reference_detect, CONTACT_TIME
 from github_sync import GitHubSync, REPO_DEFAULT, BRANCH_DEFAULT
@@ -416,6 +417,8 @@ class TestLab(QMainWindow):
     def build_camera_sim_tab(self):
         self.camera_sim_tab = CameraSimTab()
         self.tabs.addTab(self.camera_sim_tab, "Gazebo カメラ試験")
+        self.takezaki_field_tab = TakezakiFieldTab()
+        self.tabs.addTab(self.takezaki_field_tab, "竹崎フィールド")
 
     def build_v14_1_modules_tab(self):
         self.v14_1_modules_tab = PortableModulesTab()
@@ -769,7 +772,8 @@ class TestLab(QMainWindow):
                 event.ignore()
                 return
             self._exit_confirmed = True
-        active_simulations = [tab for tab in (self.camera_sim_tab, getattr(self, "mission_sim_tab", None))
+        active_simulations = [tab for tab in (self.camera_sim_tab, getattr(self, "mission_sim_tab", None),
+                                           getattr(self, "takezaki_field_tab", None))
                               if tab is not None and tab.active()]
         if active_simulations:
             event.ignore()

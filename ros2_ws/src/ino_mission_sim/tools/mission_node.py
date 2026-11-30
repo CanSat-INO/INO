@@ -26,6 +26,13 @@ class Mission(Node):
         self.reached=False;self.states=[];self.samples=[];self.events=[];self.image_count=0;self.frames_returned=0
         self.flight=Descent(cfg) if cfg.get('descent') else None
         self.flight_samples=[];self.flight_stage=None;self.landing=None;self.anomalies=[]
+        self.takezaki=cfg.get('takezaki_field')
+        self.release_clock=None
+        if self.takezaki:
+            import sys
+            sys.path.insert(0,str(Path(self.takezaki['height_sampler']).parent))
+            from takezaki_terrain import terrain
+            self.field_height=terrain(Path(self.takezaki['terrain']))
         self.pre_wait=float(cfg.get('pre_release_wait_s',0.));self.release_started=False
         if not math.isfinite(self.pre_wait) or self.pre_wait<0:raise ValueError('pre_release_wait_s must be nonnegative')
         self.signals=SensorBank(cfg['sensors'],cfg['seed']) if 'sensors' in cfg else None
@@ -54,7 +61,11 @@ class Mission(Node):
         elif time.monotonic()-self.wall_start>max(180,self.cfg['duration_s']*12):self.finish('wall_time_limit')
 
     def now(self):return self.get_clock().now().nanoseconds/1e9
-    def flight_time(self):return max(0.,self.now()-self.start-self.pre_wait)
+    def flight_time(self):
+        if self.takezaki:
+            return max(0.,self.now()-self.release_clock) if self.release_clock is not None else 0.
+        return max(0.,self.now()-self.start-self.pre_wait)
+
     def deploy_command(self,msg):
         if msg.data and self.flight and self.start is not None and not self.grounded and not self.done:
             if self.now()-self.start>=self.pre_wait:self.flight.deploy(self.flight_time())
@@ -70,6 +81,12 @@ class Mission(Node):
                 self.events.append(dict(event='parachute_detached',time=self.now()-self.start,altitude_m=self.truth.pose.pose.position.z))
     def odometry(self,msg):
         if self.done:return
+        if self.takezaki:
+            p=msg.pose.pose.position
+            x,y=self.takezaki['origin_xy_m']
+            p.z-=float(self.field_height(np.array([[p.x,p.y]]))[0])
+            p.x-=x
+            p.y-=y
         self.truth=msg; q=msg.pose.pose.orientation
         self.yaw=math.atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z))
         if self.start is None:
@@ -108,8 +125,9 @@ class Mission(Node):
         p=self.truth.pose.pose.position;gx,gy=self.cfg['goal_xy_m'];noise=self.rng.normal(0,self.cfg['gnss_noise_std_m'],2)
         # Preserve last year's goal coordinates. Define a documented local ENU
         # origin so they correspond to the goal cone, not to a real flight site.
-        lat=30.3742226+(p.y-gy+noise[1])/110946.252
-        lon=130.9599762+(p.x-gx+noise[0])/(111320*math.cos(math.radians(lat)))
+        goal_lat,goal_lon=self.cfg.get('goal_lat_lon',[30.3742226,130.9599762])
+        lat=goal_lat+(p.y-gy+noise[1])/110946.252
+        lon=goal_lon+(p.x-gx+noise[0])/(111320*math.cos(math.radians(lat)))
         heading=(90-math.degrees(self.yaw)+self.rng.normal(0,self.cfg['heading_noise_std_deg']))%360
         altitude=max(0.,p.z);pressure=1013.25*max(.01,1-altitude/44330.)**5.255
         packet=dict(time_ms=round((self.now()-self.start)*1000),altitude_m=altitude,temperature_c=20.,pressure_hpa=pressure,latitude_deg=lat,longitude_deg=lon,heading_deg=heading,linear_accel_mps2=self.accel.tolist(),frame=str(self.out/'frame.rgb565') if self.have_image else '-')
@@ -133,7 +151,8 @@ class Mission(Node):
     def observed_packet(self):
         def value(name,fallback):return self.observed[name]['value'] if self.observed[name]['value'] is not None else fallback
         alt,temp,pres=value('barometer',[0.,20.,1013.25]);x,y=value('gnss',[0.,0.]);gx,gy=self.cfg['goal_xy_m']
-        lat=30.3742226+(y-gy)/110946.252;lon=130.9599762+(x-gx)/(111320*math.cos(math.radians(lat)))
+        goal_lat,goal_lon=self.cfg.get('goal_lat_lon',[30.3742226,130.9599762])
+        lat=goal_lat+(y-gy)/110946.252;lon=goal_lon+(x-gx)/(111320*math.cos(math.radians(lat)))
         metadata={name:{key:sample[key] for key in ['stamp_s','age_s','valid']} for name,sample in self.observed.items()}
         mask=sum(1<<i for i,name in enumerate(NAMES) if metadata[name]['valid'])
         stamps=[round(metadata[name]['stamp_s']*1000) if metadata[name]['stamp_s'] is not None else -1 for name in NAMES]
@@ -151,10 +170,13 @@ class Mission(Node):
         if (self.out/'stop.request').exists():self.finish('user_stop');return
         now=self.now();dt=max(0.,now-self.previous);dt=dt if self.flight else min(.05,dt);self.previous=now;p=self.truth.pose.pose.position
         elapsed=now-self.start
-        if elapsed>=self.pre_wait and not self.release_started:
+        field_release=self.takezaki and (self.out/'field-release.request').is_file()
+        if (field_release or (not self.takezaki and elapsed>=self.pre_wait)) and not self.release_started:
+            if self.takezaki:self.release_clock=now
             self.release_started=True;self.events.append(dict(event='release',time=elapsed))
         if self.flight and self.release_started and not self.grounded and (self.out/'deploy.request').exists():self.flight.deploy(self.flight_time())
-        if p.z<.015 and elapsed>self.pre_wait+1 and not self.grounded:
+        released_for=self.flight_time() if self.takezaki else elapsed-self.pre_wait
+        if p.z<.015 and released_for>1 and not self.grounded:
             self.grounded=True;self.events.append(dict(event='ground_contact',time=now-self.start));self.vz=0.
             if self.flight:
                 velocity=self.flight.velocity.copy()
@@ -185,7 +207,7 @@ class Mission(Node):
         if air_velocity is not None:
             body=world_to_body(air_velocity,self.yaw);cmd.linear.x,cmd.linear.y,cmd.linear.z=map(float,body);cmd.angular.z=0.
             self.accel=world_to_body(air_accel,self.yaw)
-        self.vel_pub.publish(cmd)
+        if not self.takezaki or self.release_started:self.vel_pub.publish(cmd)
         if self.signals:self.sample_sensors()
         if self.pending is not None and now>=self.pending:self.reply()
         # One line per tick avoids TextIO buffering hiding a second complete line
