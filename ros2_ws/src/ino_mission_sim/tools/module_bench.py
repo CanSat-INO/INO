@@ -32,7 +32,7 @@ PRESETS = {
 
 
 class Bench(Node):
-    def __init__(self, modes, log, fault, manual_sensors, track_separation=None, goal=None, allow_external_deploy=False):
+    def __init__(self, modes, log, fault, manual_sensors, track_separation=None, goal=None, allow_external_deploy=False, odom_radius=None):
         super().__init__('ino_module_bench')
         self.modes = modes
         self.log = log
@@ -52,6 +52,7 @@ class Bench(Node):
         self.main_sent_ns = 0
         self.main_stop_latched = False
         self.motion_deadline = None
+        self.delayed_motor = None
         self.clock_progress_ns = None
         self.retired_main = set()
         self.drive_status = None
@@ -59,7 +60,9 @@ class Bench(Node):
         self.held = set()
         self.allow_external_deploy = allow_external_deploy
         self.goal = goal
-        self.drive_settings = dict(track_width_m=track_separation, max_linear_mps=.2, max_angular_radps=.5)
+        self.drive_settings = dict(track_width_m=track_separation, max_linear_mps=.2, max_angular_radps=.5,
+                                   simulated_odometry_radius_m=odom_radius)
+        self.track_samples = {}
         self.deployment = 'undeployed'
         self.deployment_due = None
         self.sensors = manual_sensors.copy()
@@ -78,6 +81,10 @@ class Bench(Node):
         self.create_subscription(ClockMessage, '/clock', self.clock_update, qos_profile_sensor_data)
         self.create_subscription(Imu, '/ground/imu', self.imu, qos_profile_sensor_data)
         self.create_subscription(Odometry, '/ground/encoder_odom', self.encoder, qos_profile_sensor_data)
+        for side in ('left', 'right'):
+            self.create_subscription(Odometry, f'/ground/{side}_track_odom',
+                                     lambda msg, *, side=side: self.track_sample(side, msg),
+                                     qos_profile_sensor_data)
         self.create_subscription(NavSatFix, '/ground/gnss', self.gnss, qos_profile_sensor_data)
         self.create_timer(0.2, self.telemetry)
         self.create_timer(0.25, self.capture_tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
@@ -91,6 +98,8 @@ class Bench(Node):
         reset = self.sim_stamp is not None and stamp < self.sim_stamp
         if reset:
             self.expiries.clear()
+            self.delayed_motor = None
+            self.track_samples.clear()
             self.boot_id = secrets.randbits(63) or 1
             self.started_ns = time.monotonic_ns()
             self.main_sequence = 0
@@ -112,6 +121,7 @@ class Bench(Node):
                 self.capture.remove_pending_request(self.pending)
                 self.pending = None
             self.capture_job = None
+            self.capture_state(capture_id, 'failed')
             self.send('main', 'error', capture_id=capture_id, detail='simulation clock reset')
         self.sim_stamp = stamp
 
@@ -140,11 +150,27 @@ class Bench(Node):
             'received_monotonic_ns': time.monotonic_ns(),
             'stamp_ns': msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec}
 
+    def track_sample(self, side, msg):
+        velocity = msg.twist.twist.linear.x
+        distance = msg.pose.pose.position.x
+        if not all(map(math.isfinite, (velocity, distance))):
+            self.track_samples.pop(side, None)
+            return
+        self.track_samples[side] = {
+            'source': 'gazebo_track_controller',
+            'stamp_ns': msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec,
+            'received_monotonic_ns': time.monotonic_ns(),
+            'belt_mps': velocity, 'integrated_belt_m': distance,
+        }
+
     def telemetry(self):
         self.send('main', 'sensors', sensors=self.sensors.copy(), deployment=self.deployment,
                   drive_status=self.drive_status, camera_status=self.camera_snapshot(),
                   goal_wgs84=self.goal, last_capture_id=self.last_capture_id,
                   drive_settings=self.drive_settings)
+        if self.modes['drive'] == 'external':
+            self.send('drive', 'drive_settings', drive_settings=self.drive_settings,
+                      encoder=self.sensors.get('encoder'), track_odometry=self.track_samples)
         if self.modes['station'] != 'disabled':
             self.send('station', 'telemetry', sensors=self.sensors.copy())
 
@@ -164,7 +190,7 @@ class Bench(Node):
         msg = String(data=json.dumps(payload, allow_nan=False))
         self.log.write(msg.data + '\n')
         self.events.publish(msg)
-        if kind not in ("telemetry", "sensors", "drive_request"):
+        if kind not in ("telemetry", "sensors", "drive_request", "drive_settings"):
             print(msg.data, flush=True)
         if role in self.inputs:
             self.inputs[role].publish(msg)
@@ -195,19 +221,19 @@ class Bench(Node):
                 self.stop_motion()
                 self.send('drive', 'stop', reason=reason)
             elif role == 'drive' and kind == 'motor':
-                request_id = data.get('request_id')
-                if type(request_id) is not int:
-                    raise ValueError('expected integer motor request ID')
-                expiry = self.expiries.pop(request_id, 0)
-                if request_id > self.last_motor_id and time.monotonic() < expiry:
-                    if self.modes['main'] == 'external':
-                        if not self.external_motion_ready():
-                            raise ValueError('Main permit or navigation expired')
-                        self.motion_deadline = expiry
-                    self.command(data)
-                    self.last_motor_id = request_id
-                else:
-                    self.send('main', 'error', detail='expired or unknown motor request')
+                if self.fault == 'drop_drive_ack':
+                    return
+                if self.fault == 'delay_drive_ack':
+                    if self.delayed_motor is None:
+                        self.delayed_motor = (time.monotonic() + .30, data)
+                    return
+                self.motor_reply(data)
+            elif role == 'camera' and kind == 'capture_failed':
+                capture_id = data['capture_id']
+                if type(capture_id) is not int or capture_id not in self.retained or capture_id in self.held:
+                    raise ValueError('unknown or already held capture')
+                self.capture_state(capture_id, 'failed')
+                self.send('main', 'error', capture_id=capture_id, detail='Camera rejected pair')
             elif role == 'camera' and kind == 'image_retained':
                 capture_id = data['capture_id']
                 if type(capture_id) is not int or capture_id not in self.retained:
@@ -229,12 +255,33 @@ class Bench(Node):
                 self.stop_motion()
             self.send('main', 'error', module=role, detail=str(error))
 
+    def motor_reply(self, data):
+        request_id = data.get('request_id')
+        if type(request_id) is not int:
+            raise ValueError('expected integer motor request ID')
+        expiry = self.expiries.pop(request_id, 0)
+        if request_id <= self.last_motor_id or time.monotonic() >= expiry:
+            self.send('main', 'error', detail='expired or unknown motor request')
+            return
+        if self.modes['main'] == 'external':
+            if not self.external_motion_ready():
+                raise ValueError('Main permit or navigation expired')
+            self.motion_deadline = expiry
+        self.command(data)
+        self.last_motor_id = request_id
+
     def motion_tick(self):
+        if self.delayed_motor is not None and time.monotonic() >= self.delayed_motor[0]:
+            _, data = self.delayed_motor
+            self.delayed_motor = None
+            # Delay exceeds the 250 ms request lease. The same gate handles it.
+            self.motor_reply(data)
         if self.motion_deadline is not None and (time.monotonic() >= self.motion_deadline or not self.external_motion_ready()):
             self.stop_motion()
 
     def stop_motion(self):
         self.expiries.clear()
+        self.delayed_motor = None
         self.motion_deadline = None
         if self.motion is not None:
             self.command({'linear_mps': 0, 'angular_radps': 0})
@@ -304,10 +351,17 @@ class Bench(Node):
             now = time.monotonic()
             self.expiries = {key: expiry for key, expiry in self.expiries.items() if expiry > now}
             self.expiries[self.counter] = min(now + 0.25, deadline) if deadline is not None else now + 0.25
-            self.send('drive', 'drive_request', request_id=self.counter,
-                      boot_id=self.boot_id, started_ns=self.started_ns, issued_ns=time.monotonic_ns(),
-                      linear_mps=data['linear_mps'], angular_radps=data['angular_radps'],
-                      encoder=self.sensors.get('encoder'), drive_settings=self.drive_settings)
+            issued = time.monotonic_ns()
+            if self.fault == 'stale_cmd':
+                issued -= 300_000_000
+            payload = dict(request_id=self.counter, boot_id=self.boot_id,
+                           started_ns=self.started_ns, issued_ns=issued,
+                           linear_mps=data['linear_mps'], angular_radps=data['angular_radps'],
+                           encoder=self.sensors.get('encoder'), drive_settings=self.drive_settings,
+                           track_odometry=self.track_samples)
+            self.send('drive', 'drive_request', **payload)
+            if self.fault == 'duplicate_cmd':
+                self.send('drive', 'drive_request', **payload)
 
     def external_motion_ready(self):
         return (self.deployment == 'deployed' and not self.main_stop_latched
@@ -408,6 +462,8 @@ class Bench(Node):
                 self.send('main', 'image_retained', capture_id=capture_id)
                 self.transfer(capture_id)
         except (ValueError, OSError, RuntimeError) as error:
+            self.capture_state(capture_id, 'failed')
+            self.send('camera', 'capture_failed', capture_id=capture_id)
             self.send('main', 'error', capture_id=capture_id, detail=str(error))
 
     def transfer(self, capture_id):
@@ -426,10 +482,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--preset', choices=PRESETS, default='all')
     parser.add_argument('--set', action='append', default=[], metavar='ROLE=MODE')
-    parser.add_argument('--fault', choices=('none', 'motor_stop', 'wifi_down', 'camera_right_missing', 'deployment_failure'), default='none')
+    parser.add_argument('--fault', choices=('none', 'motor_stop', 'wifi_down', 'camera_right_missing', 'deployment_failure', 'drop_drive_ack',
+                                           'delay_drive_ack', 'duplicate_cmd', 'stale_cmd'), default='none')
     parser.add_argument('--log', type=Path, required=True)
     parser.add_argument('--manual-sensors', type=Path)
     parser.add_argument('--track-separation', type=float)
+    parser.add_argument('--odom-radius', type=float)
     parser.add_argument('--allow-external-deploy', action='store_true')
     parser.add_argument('--goal', help='latitude_deg,longitude_deg,altitude_m (WGS84)')
     args = parser.parse_args()
@@ -441,8 +499,9 @@ def main():
                 raise ValueError
         except ValueError:
             parser.error('goal must be finite WGS84 latitude,longitude,altitude')
-    if args.track_separation is not None and (not math.isfinite(args.track_separation) or args.track_separation <= 0):
-        parser.error('track separation must be positive')
+    for value in (args.track_separation, args.odom_radius):
+        if value is not None and (not math.isfinite(value) or value <= 0):
+            parser.error('track separation and odometry radius must be positive')
     modes = dict(zip(ROLES, PRESETS[args.preset]))
     for option in args.set:
         role, _, mode = option.partition('=')
@@ -461,7 +520,7 @@ def main():
         json.dumps(manual, allow_nan=False)
     rclpy.init()
     with args.log.open('x', buffering=1) as log:
-        node = Bench(modes, log, args.fault, manual, args.track_separation, goal, args.allow_external_deploy)
+        node = Bench(modes, log, args.fault, manual, args.track_separation, goal, args.allow_external_deploy, args.odom_radius)
         node.send('station', 'configuration', modes=modes, fault=args.fault)
         try:
             rclpy.spin(node)

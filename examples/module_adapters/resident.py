@@ -33,7 +33,26 @@ def integer(value):
 def drive_settings(data):
     settings = data.get('drive_settings') or {}
     return [number(settings.get(key) or 0) for key in
-            ('track_width_m', 'max_linear_mps', 'max_angular_radps')]
+            ('track_width_m', 'max_linear_mps', 'max_angular_radps', 'simulated_odometry_radius_m')]
+
+
+def encoder_fields(data):
+    encoder = data.get('encoder') or {}
+    return [integer(encoder['stamp_ns']) if 'stamp_ns' in encoder else '-1',
+            number(encoder.get('forward_mps', 0)), integer(encoder.get('received_monotonic_ns', 0))]
+
+
+def track_fields(data):
+    tracks = data.get('track_odometry') or {}
+    fields = []
+    for side in ('left', 'right'):
+        track = tracks.get(side)
+        if not track or track['source'] != 'gazebo_track_controller':
+            fields.append('0')
+            continue
+        fields.extend(['1', integer(track['stamp_ns']), integer(track['received_monotonic_ns']),
+                       number(track['belt_mps']), number(track['integrated_belt_m'])])
+    return fields
 
 
 def image_fields(filename):
@@ -57,6 +76,7 @@ class Bridge:
         self.receiver = secrets.randbits(63) or 1
         self.accept_after = time.monotonic_ns()
         self.latest = None
+        self.settings = None
         self.events = deque(maxlen=8)
         self.stamp = None
         self.progress = None
@@ -106,7 +126,10 @@ class Bridge:
             if data['version'] != 1 or data['role'] != self.role:
                 raise ValueError('incompatible bench message')
             kind = data['kind']
-            if self.role == 'drive' and kind == 'stop':
+            if self.role == 'drive' and kind == 'drive_settings':
+                self.settings = 'settings ' + ' '.join([
+                    *encoder_fields(data), *drive_settings(data), *track_fields(data)])
+            elif self.role == 'drive' and kind == 'stop':
                 self.invalidate()
             elif self.role == 'drive' and kind == 'drive_request':
                 boot = data['boot_id']
@@ -118,22 +141,16 @@ class Bridge:
                 self.boot = boot
                 if type(data['issued_ns']) is not int or data['issued_ns'] < self.accept_after:
                     return
-                encoder = data.get('encoder') or {}
                 self.latest = ('drive ' + ' '.join([
                     integer(boot), integer(self.receiver), integer(data['started_ns']),
                     integer(data['issued_ns']), integer(data['request_id']),
                     number(data['linear_mps']), number(data['angular_radps']),
-                    integer(encoder['stamp_ns']) if 'stamp_ns' in encoder else '-1',
-                    number(encoder.get('forward_mps', 0)),
-                    integer(encoder.get('received_monotonic_ns', 0)), *drive_settings(data)]))
+                    *encoder_fields(data), *drive_settings(data), *track_fields(data)]))
             elif self.role == 'main' and kind == 'sensors':
-                imu = data['sensors'].get('imu')
-                if not imu:
-                    self.invalidate()
-                    return
-                if imu['source'] != 'gazebo':
+                imu = data['sensors'].get('imu') or {}
+                if imu and imu['source'] != 'gazebo':
                     raise ValueError('unsupported IMU source')
-                values = imu['acceleration_mps2'] + imu['angular_radps']
+                values = imu['acceleration_mps2'] + imu['angular_radps'] if imu else [0] * 6
                 if len(values) != 6:
                     raise ValueError('invalid IMU axes')
                 orientation = imu.get('orientation_xyzw')
@@ -152,7 +169,7 @@ class Bridge:
                 quat = ([number(value) for value in orientation]
                         if isinstance(orientation, list) and len(orientation) == 4 else [])
                 self.latest = 'sensors ' + ' '.join([
-                    integer(imu['stamp_ns']), integer(imu['received_monotonic_ns']),
+                    integer(imu['stamp_ns']) if imu else '-1', integer(imu.get('received_monotonic_ns', 0)),
                     '1' if data.get('deployment') == 'deployed' else '0',
                     *(number(value) for value in values),
                     '1' if quat else '0', *quat, '1' if geo else '0', *geo,
@@ -215,7 +232,9 @@ class Bridge:
         elif self.events:
             event = self.events.popleft()
         else:
-            event = self.latest or 'idle'
+            event = self.latest or self.settings or 'idle'
+            if self.latest is None:
+                self.settings = None
             self.latest = None
         if len(event) > 3500:
             raise ValueError('native worker input exceeds the IPC limit')

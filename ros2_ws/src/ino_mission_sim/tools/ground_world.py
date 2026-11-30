@@ -136,6 +136,8 @@ def generate(cfg, out):
         joint=element(model,'joint',name=side+'_track_fixed',type='fixed')
         element(joint,'parent','base_link');element(joint,'child',side+'_track')
         plugin=element(model,'plugin',filename='gz-sim-track-controller-system',name='gz::sim::systems::TrackController')
+        element(plugin, 'odometry_topic', f'/ground/{side}_track_odom')
+        element(plugin, 'odometry_publish_frequency', 20)
         element(plugin,'link',side+'_track');element(plugin,'max_command_age','.4')
         element(plugin,'min_velocity','-.2');element(plugin,'max_velocity','.2')
     plugin=element(model,'plugin',filename='gz-sim-tracked-vehicle-system',name='gz::sim::systems::TrackedVehicle')

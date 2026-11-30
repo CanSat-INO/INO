@@ -24,3 +24,43 @@ assert run('drive', 'example', [
 ]) == ['motor 1 0.10000000000000001 0', '', '', '', '', 'motor 5 0.10000000000000001 0', '', '']
 assert run('camera', 'template', ['100 capture_request 1', '101 capture_request 1']) == [
     'status NotImplemented', '']
+
+
+def main_snapshot(now, *, bench=22, started=10, received=None, deployed=1, gps=True):
+    received = now if received is None else received
+    geo = '1 30.4 130.9 0' if gps else '0'
+    return (f'{now} sensors 0 {received} {deployed} 0 0 9.8 0 0 0 1 0 0 0 1 '
+            f'{geo} 1 1 1 30.4001 130.9 0 11 {bench} {started} 0 2 0 {received} '
+            '0 1 0 pending 8 1 0')
+
+
+# Dual-role example exercises the same Main gate as the Template.
+assert run('main', 'combined-example', [
+    main_snapshot(100, deployed=0),
+    main_snapshot(150),
+    main_snapshot(200, gps=False),
+    main_snapshot(250, gps=False),
+    main_snapshot(300),
+]) == [
+    'deploy 1 1 11 22 1 100 300 1',
+    'drive 1 1 11 22 2 150 300 0.059999999999999998 0',
+    'stop 1 1 11 22 3 200 300 normal',
+    '',
+    'drive 1 1 11 22 4 300 300 0.059999999999999998 0',
+]
+reconnected = run('main', 'combined-example', [
+    main_snapshot(100), '150 reset', main_snapshot(200),
+    main_snapshot(250, bench=33, started=240, deployed=0), main_snapshot(300, bench=33, started=240),
+])
+assert [line.split()[:6] for line in reconnected if line] == [
+    ['drive', '1', '1', '11', '22', '1'],
+    ['drive', '1', '1', '11', '22', '2'],
+    ['stop', '1', '1', '11', '33', '1'],
+    ['drive', '1', '1', '11', '33', '2'],
+]
+expired = run('main', 'combined-example', [
+    main_snapshot(800000000, received=50000000),
+    main_snapshot(810000000),
+    main_snapshot(820000000, received=50000000),
+])
+assert [line.split()[0] if line else '' for line in expired] == ['', 'drive', 'stop']

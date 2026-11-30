@@ -57,7 +57,17 @@ struct ImuData {
 struct MagneticData { SampleMeta meta; std::string frame; Vec3 magnetic_t{}; };
 struct BarometerData { SampleMeta meta; double pressure_pa{}; std::optional<double> temperature_c; };
 struct EncoderSide { std::optional<std::int64_t> count; std::optional<double> shaft_radps; };
-struct EncoderData { SampleMeta meta; EncoderSide left, right; std::optional<double> odometry_mps; };
+struct TrackOdometry {
+    SampleMeta meta;
+    double belt_mps{}, integrated_belt_m{};
+    std::optional<double> equivalent_radps; // Uses the model odometry radius.
+};
+struct EncoderData {
+    SampleMeta meta;
+    EncoderSide left, right;
+    std::optional<double> odometry_mps;
+    std::array<std::optional<TrackOdometry>, 2> simulated_tracks;
+};
 struct PowerData { SampleMeta meta; std::optional<double> voltage_v, current_a, temperature_c; };
 struct AttitudeData {
     SampleMeta meta;
@@ -185,6 +195,7 @@ struct Telemetry {
 };
 struct DriveSettings {
     std::optional<double> track_width_m, radius_m, counts_per_turn, reduction;
+    std::optional<double> simulated_odometry_radius_m;
     std::optional<int> left_sign, right_sign;
     std::optional<double> max_linear_mps, max_angular_radps, max_accel_mps2, max_pwm;
 };

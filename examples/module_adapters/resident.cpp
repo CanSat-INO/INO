@@ -62,6 +62,8 @@ public:
             camera_ = {};
             main_inputs_ = {};
             camera_status_ = {};
+            encoder_ = {};
+            settings_ = {};
             main_gate_.invalidate();
             previous_ = now_ns;
             return;
@@ -152,7 +154,7 @@ private:
                     sensors.gnss.meta.stamp = {ino::ClockDomain::Simulation, gnss_stamp};
                     sensors.gnss.meta.received_monotonic_ns = gnss_received;
                 }
-                readStatus(in);
+                readStatus(in, now);
             }
             main_inputs_.virtual_release_confirmed = release == 1;
             main_inputs_.virtual_landing_confirmed = landing == 1;
@@ -172,7 +174,8 @@ private:
         drive_status.valid &= drive_status.received_monotonic_ns &&
             ino::isFresh({ino::ClockDomain::Monotonic, *drive_status.received_monotonic_ns}, now, 350000000);
         if (!drive_status.valid) drive_status = {};
-        if (!meta.valid) main_inputs_.camera = {};
+        if (main_inputs_.camera.valid && !ino::isFresh(camera_status_at_, now, 750000000))
+            main_inputs_.camera = {};
         main_inputs_.next_drive_sequence = main_sequence_ + 1;
         auto out = main_.update(main_inputs_, dt);
         if (combined_) {
@@ -249,7 +252,7 @@ private:
                   << h.sequence << ' ' << h.stamp.ns << ' ' << cmd.valid_for_ms;
     }
 
-    void readStatus(std::istream& in) {
+    void readStatus(std::istream& in, ino::Stamp now) {
         auto& drive = main_inputs_.drive;
         auto& camera = main_inputs_.camera;
         drive = {};
@@ -272,9 +275,41 @@ private:
                 camera.latest.state = eventState(state);
                 camera.free_slots = slots;
                 camera.valid = true;
+                camera_status_at_ = now;
                 if (camera.latest.state == ino::EventState::Failed)
                     camera.latest.error = ino::Error::CaptureFailed;
             }
+        }
+    }
+
+    void readDriveInputs(std::istream& in) {
+        std::int64_t stamp{}, received{};
+        double odometry{};
+        if (!(in >> stamp >> odometry)) return;
+        encoder_ = {};
+        if (in >> received && stamp >= 0) {
+            encoder_.meta = {ino::Source::Gazebo, ino::Calibration::Unknown,
+                             {ino::ClockDomain::Simulation, stamp}, received, 0, true, {}};
+            encoder_.odometry_mps = odometry;
+        }
+        double width{}, linear_limit{}, angular_limit{}, radius{};
+        if (!(in >> width >> linear_limit >> angular_limit >> radius)) return;
+        settings_ = {};
+        if (std::isfinite(width) && width > 0) settings_.track_width_m = width;
+        if (std::isfinite(linear_limit) && linear_limit > 0) settings_.max_linear_mps = linear_limit;
+        if (std::isfinite(angular_limit) && angular_limit > 0) settings_.max_angular_radps = angular_limit;
+        if (std::isfinite(radius) && radius > 0) settings_.simulated_odometry_radius_m = radius;
+        for (auto& track : encoder_.simulated_tracks) {
+            int present{};
+            if (!(in >> present)) return;
+            if (!present) continue;
+            ino::TrackOdometry sample;
+            if (!(in >> stamp >> received >> sample.belt_mps >> sample.integrated_belt_m)) return;
+            sample.meta = {ino::Source::Gazebo, ino::Calibration::Unknown,
+                           {ino::ClockDomain::Simulation, stamp}, received, 0, true, {}};
+            if (settings_.simulated_odometry_radius_m)
+                sample.equivalent_radps = sample.belt_mps / *settings_.simulated_odometry_radius_m;
+            track = sample;
         }
     }
 
@@ -282,13 +317,12 @@ private:
         const ino::DrivePermit permit{true, true, true, false, false, ino::Mode::Basic};
         std::uint64_t request_id{};
         auto& encoder = encoder_;
-        auto& settings = settings_;
+        if (event == "settings") readDriveInputs(in);
         if (event == "drive") {
             std::uint64_t boot{}, receiver{};
-            std::int64_t started{}, stamp{}, encoder_stamp{};
-            double linear{}, angular{}, odometry{};
-            if (!(in >> boot >> receiver >> started >> stamp >> request_id >> linear >> angular
-                     >> encoder_stamp >> odometry)) {
+            std::int64_t started{}, stamp{};
+            double linear{}, angular{};
+            if (!(in >> boot >> receiver >> started >> stamp >> request_id >> linear >> angular)) {
                 gate_.invalidate();
                 return;
             }
@@ -297,21 +331,7 @@ private:
                 receiver_ = receiver;
                 gate_.begin({1, boot, receiver}, {ino::ClockDomain::Monotonic, started}, true);
             }
-            std::int64_t encoder_received{};
-            double width{}, linear_limit{}, angular_limit{};
-            encoder = {};
-            settings = {};
-            in >> encoder_received >> width >> linear_limit >> angular_limit;
-            if (std::isfinite(width) && width > 0) settings.track_width_m = width;
-            if (std::isfinite(linear_limit) && linear_limit > 0) settings.max_linear_mps = linear_limit;
-            if (std::isfinite(angular_limit) && angular_limit > 0) settings.max_angular_radps = angular_limit;
-            if (encoder_stamp >= 0 && std::isfinite(odometry)) {
-                encoder.meta.source = ino::Source::Gazebo;
-                encoder.meta.valid = true;
-                encoder.meta.stamp = {ino::ClockDomain::Simulation, encoder_stamp};
-                encoder.odometry_mps = odometry;
-                if (encoder_received > 0) encoder.meta.received_monotonic_ns = encoder_received;
-            }
+            readDriveInputs(in);
             gate_.accept({{ino::protocol_version, {1, boot, receiver}, request_id,
                           {ino::ClockDomain::Monotonic, stamp}},
                          request_id, linear, angular, 250, true}, now, permit, limits_);
@@ -319,7 +339,12 @@ private:
         const auto command = gate_.output(now, permit);
         encoder.meta.valid &= encoder.meta.received_monotonic_ns &&
             ino::isFresh({ino::ClockDomain::Monotonic, *encoder.meta.received_monotonic_ns}, now, 350000000);
-        const auto out = drive_.update({command, encoder, settings, now}, dt);
+        for (auto& track : encoder.simulated_tracks) {
+            if (track && (!track->meta.received_monotonic_ns ||
+                !ino::isFresh({ino::ClockDomain::Monotonic, *track->meta.received_monotonic_ns},
+                              now, 350000000))) track.reset();
+        }
+        const auto out = drive_.update({command, encoder, settings_, now}, dt);
         if (!command || event != "drive" || command->command_id != request_id) return;
         auto twist = out.diagnostic == ino::Error::None ? out.simulated_twist : std::nullopt;
         if (example_) twist = std::array<double, 2>{command->linear_mps, command->angular_radps};
@@ -391,6 +416,9 @@ private:
             out.result.state == ino::EventState::Held && out.result.capture_id == id) {
             camera_status_.latest.state = ino::EventState::Held;
             std::cout << "image_retained " << id;
+        } else if (inputs.pair && out.result.state == ino::EventState::Failed &&
+                   out.result.capture_id == id) {
+            std::cout << "capture_failed " << id;
         } else if ((inputs.request || inputs.pair) && out.diagnostic == ino::Error::NotImplemented)
             std::cout << "status NotImplemented";
     }
@@ -402,6 +430,7 @@ private:
     std::optional<std::int64_t> demo_start_;
     ino::DriveGate main_gate_;
     ino::CameraStatus camera_status_;
+    ino::Stamp camera_status_at_;
     ino::DriveSettings settings_;
     ino::EncoderData encoder_;
     std::optional<std::int64_t> previous_;
