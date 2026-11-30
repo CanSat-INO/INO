@@ -124,6 +124,7 @@ private:
         main_inputs_.sensors.attitude.meta.valid &= meta.valid;
         main_inputs_.sensors.gnss.meta.valid &= meta.valid;
         const auto out = main_.update(main_inputs_, dt);
+        mission_finished_ |= out.state == ino::MissionState::Finished;
         if (example_ && meta.valid && !captured_) {
             captured_ = true;
             std::cout << "capture 1";
@@ -136,7 +137,7 @@ private:
         } else if (out.diagnostic == ino::Error::None && meta.valid &&
                    main_inputs_.virtual_release_confirmed && main_inputs_.virtual_landing_confirmed &&
                    main_inputs_.virtual_deployment_confirmed &&
-                   out.state != ino::MissionState::Finished && out.state != ino::MissionState::SafeStop &&
+                   !mission_finished_ && out.state != ino::MissionState::SafeStop &&
                    main_inputs_.sensors.gnss.meta.valid && main_inputs_.sensors.attitude.meta.valid &&
                    out.drive.enable && limits_.allows(out.drive.linear_mps, out.drive.angular_radps)) {
             std::cout << "drive " << out.drive.linear_mps << ' ' << out.drive.angular_radps;
@@ -215,7 +216,7 @@ private:
     }
 
     std::string role_;
-    bool example_, captured_{}, deploy_sent_{};
+    bool example_, captured_{}, deploy_sent_{}, mission_finished_{};
     std::optional<std::int64_t> previous_;
     std::uint64_t boot_{}, receiver_{}, last_capture_{};
     const ino::VelocityLimits limits_{0.2, 0.5};

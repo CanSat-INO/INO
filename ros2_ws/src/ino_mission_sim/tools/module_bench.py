@@ -138,8 +138,10 @@ class Bench(Node):
                 self.request_drive(data)
             elif role == 'drive' and kind == 'motor':
                 request_id = data.get('request_id')
+                if type(request_id) is not int:
+                    raise ValueError('expected integer motor request ID')
                 expiry = self.expiries.pop(request_id, 0)
-                if type(request_id) is int and request_id > self.last_motor_id and time.monotonic() < expiry:
+                if request_id > self.last_motor_id and time.monotonic() < expiry:
                     self.command(data)
                     self.last_motor_id = request_id
                 else:

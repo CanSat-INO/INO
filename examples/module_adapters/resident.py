@@ -48,7 +48,7 @@ class Bridge:
         self.retired_boots = set()
         self.process = subprocess.Popen(
             [str(args.binary.resolve(strict=True)), args.role, args.mode],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, start_new_session=True)
         os.set_blocking(self.process.stdout.fileno(), False)
         node.create_subscription(String, self.topic, self.receive, 20)
         node.create_subscription(ClockMessage, '/clock', self.clock, qos_profile_sensor_data)
@@ -77,7 +77,8 @@ class Bridge:
         if source is None:
             self.invalidate()
             return
-        publisher = bytes(source['data'])
+        # Lyrical includes the middleware identifier alongside GID bytes.
+        publisher = bytes(source['data'] if isinstance(source, dict) else source)
         if self.publisher is not None and publisher != self.publisher:
             self.invalidate()
         self.publisher = publisher

@@ -50,3 +50,5 @@ Ctrl+Cで指令を止め、`ros2 topic echo /virtual/internal_drive` でゼロ�
 Mainのロジックを固定入力から始める場合は、ベンチ起動引数に `bench_manual_sensors:=$PWD/examples/module_adapters/main-fixture.json` を追加する。GNSSとゴールは固定値で走行に追従しない。release/landingも仮想fixtureで、論理展開は既存Mock Driveで確認する。Gazebo IMUは取得時刻と単調時計での受信時刻を付ける。姿勢は提供された正規化可能なIMUクォータニオンを使用する。仮想encoderはオドメトリ速度で、生カウントや左右駆動軸速度は欠損のまま扱う。真値のTopicは評価専用。機体軸は前/左/上、地理変換はWGS84楕円体とENU。光学軸は右/下/前。
 
 12月11日までに担当コードの基本動作、12月15日までに結合、12月18日までに異常試験・予備動画とリハーサル。12月19日のBASIC走行と局所点群はそれぞれ独立したデモでもよい。共通型を変更するときは版・互換性・試験をPRに記録する。
+
+[SDK v1.0の互換性・試験証跡・配布判定](INO_SDK_VERIFICATION.md)
