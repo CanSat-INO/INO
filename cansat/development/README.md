@@ -1,14 +1,15 @@
 # 機体モジュールの開発用ひな形
 
-PC上でビルドするC++ひな形。実装を始めるときは担当者が実際の入力と出力の型を設計し、暫定宣言を差し替える。機体共通の型は interfaces で合意する。
+担当者が編集する入口は `include/MainScaffold.h`、 `include/DriveScaffold.h`、 `include/CameraScaffold.h` の `update(const Inputs&, float dt)`。その担当のInput/Output型と `interfaces/include/ino/` の共通型を通じて仮想ベンチに接続する。
 
-- Main: include/MainScaffold.h。既存の cansat/main と cansat/regulus_rtos を参照。
-- Camera: include/CameraScaffold.h。単眼取得、転送、CAN、左右組を順に検証。
-- Drive: include/DriveScaffold.h。出力なしの指令検証から開始。
-- tests/: 各対象の未実装状態をPCで確認する。マイコンの基板・SDK・ピンはハード仕様確定後に選ぶ。
-
-```sh
-cmake -S cansat/development -B /tmp/ino-dev-build
-cmake --build /tmp/ino-dev-build
-ctest --test-dir /tmp/ino-dev-build --output-on-failure
+```bash
+# リポジトリ直下。mainはdriveまたはcameraに置き換え可能
+bash scripts/build-module.sh main
+bash scripts/test-module.sh main
+# 担当別の仮想ベンチとROS環境を起動した別端末から
+bash scripts/run-module.sh main
 ```
+
+`tests/{main,drive,camera}_smoke.cpp` は各担当の入出力シグネチャを検査する。自分の `update()` の試験は担当の `*_smoke.cpp` の `main()` に追加できる。 `tests/sdk.cpp` は未実装時の出力型の既定値・座標変換・安全ゲートを検査し、 `tests/resident.py` は担当実装から独立したExampleを試す。
+
+担当別のAPI、入力の欠損の扱い、仮想ベンチの起動、他担当のMockおよび別PCの確認手順は [SDK開発ガイド](../../docs/setup/INO_SDK.md) を参照。

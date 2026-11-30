@@ -27,8 +27,11 @@ def nodes(context):
             ('/cmd_vel','geometry_msgs/msg/Twist','gz.msgs.Twist','ROS_TO_GZ'),
             ('/ground_truth/odom','nav_msgs/msg/Odometry','gz.msgs.Odometry','GZ_TO_ROS'),
             ('/ground/encoder_odom','nav_msgs/msg/Odometry','gz.msgs.Odometry','GZ_TO_ROS'),
-            ('/ground/imu','sensor_msgs/msg/Imu','gz.msgs.IMU','GZ_TO_ROS')]
+            ('/ground/imu','sensor_msgs/msg/Imu','gz.msgs.IMU','GZ_TO_ROS'),
+            ('/ground/gnss','sensor_msgs/msg/NavSatFix','gz.msgs.NavSat','GZ_TO_ROS')]
     for side in ('left','right'):
+        if sensors_only:
+            topics.append((f'/ground/{side}_track_odom', 'nav_msgs/msg/Odometry', 'gz.msgs.Odometry', 'GZ_TO_ROS'))
         topics.extend([(f'/raw/{side}/image','sensor_msgs/msg/Image','gz.msgs.Image','GZ_TO_ROS'),
                        (f'/raw/{side}/camera_info','sensor_msgs/msg/CameraInfo','gz.msgs.CameraInfo','GZ_TO_ROS')])
     if sensors_only:
@@ -73,6 +76,11 @@ def nodes(context):
             overrides = [item for item in get('bench_set').split(',') if item]
             result.append(ExecuteProcess(cmd=['python3', str(ROOT/'tools/module_bench.py'),
                 '--preset', get('bench'), '--log', str(out/'module-events.jsonl'), '--fault', get('bench_fault'),
+                '--track-separation', str(cfg['robot']['track_separation_m']),
+                '--odom-radius', str(cfg['robot']['track_height_m'] / 2),
+                *(['--goal', get('bench_goal')] if get('bench_goal') else []),
+                *(['--allow-external-deploy'] if get('bench_external_deploy') == 'true' else []),
+                *(['--manual-sensors', get('bench_manual_sensors')] if get('bench_manual_sensors') else []),
                 *[arg for item in overrides for arg in ('--set', item)]], output='screen',
                 on_exit=[EmitEvent(event=Shutdown(reason='Module bench exited'))]))
         return result
@@ -92,5 +100,5 @@ def nodes(context):
 
 def generate_launch_description():
     defaults={'config':str(ROOT/'config/ground_navigation.yaml'),'runtime':str(ROOT/'logs/ground-manual'),'gui':'true','rviz':'true', 'sensors_only':'false', 'camera_fps':'5',
-              'imu_hz':'50', 'disable':'', 'topics':'{}', 'drive':'false', 'bench':'none', 'bench_set':'', 'bench_fault':'none'}
+              'imu_hz':'50', 'disable':'', 'topics':'{}', 'drive':'false', 'bench':'none', 'bench_set':'', 'bench_fault':'none', 'bench_manual_sensors':'', 'bench_goal':'', 'bench_external_deploy':'false'}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=nodes)])

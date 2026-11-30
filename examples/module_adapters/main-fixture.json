@@ -1,0 +1,13 @@
+{
+  "gnss": {
+    "value": {"latitude_deg": 30.4, "longitude_deg": 130.9, "altitude_m": 0},
+    "unit": "WGS84 deg/m", "frame": "WGS84 ellipsoid", "valid": true
+  },
+  "mechanism": {
+    "value": {
+      "release_confirmed": true, "landing_confirmed": true,
+      "goal_wgs84": [30.40001, 130.9, 0]
+    },
+    "unit": "fixture", "frame": "virtual bench", "valid": true
+  }
+}
