@@ -55,6 +55,11 @@ def track_fields(data):
     return fields
 
 
+def camera_fields(camera):
+    return [integer(camera['capture_id']), camera['state'], integer(camera['free_slots']),
+            str(int(camera['ready'] is True)), str(int(camera['station_received'] is True))]
+
+
 def image_fields(filename):
     path = Path(filename)
     with path.open('rb') as stream:
@@ -81,6 +86,7 @@ class Bridge:
         self.stamp = None
         self.progress = None
         self.reset = False
+        self.new_bench = False
         self.pending = None
         self.publisher = None
         self.boot = None
@@ -104,6 +110,7 @@ class Bridge:
     def invalidate(self):
         self.accept_after = time.monotonic_ns()
         self.latest = None
+        self.settings = None
         self.events.clear()
         self.reset = True
 
@@ -125,6 +132,20 @@ class Bridge:
             data = json.loads(message.data)
             if data['version'] != 1 or data['role'] != self.role:
                 raise ValueError('incompatible bench message')
+            boot = data['bench_boot_id']
+            started = data['bench_started_ns']
+            sent = data['bench_sent_ns']
+            if any(type(value) is not int for value in (boot, started, sent)):
+                raise ValueError('invalid bench epoch fields')
+            if not boot or boot in self.retired_boots or not 0 <= started <= sent <= now:
+                return
+            if sent < self.accept_after:
+                return
+            if self.boot is not None and boot != self.boot:
+                self.retired_boots.add(self.boot)
+                self.invalidate()
+                self.new_bench = True
+            self.boot = boot
             kind = data['kind']
             if self.role == 'drive' and kind == 'drive_settings':
                 self.settings = 'settings ' + ' '.join([
@@ -132,13 +153,8 @@ class Bridge:
             elif self.role == 'drive' and kind == 'stop':
                 self.invalidate()
             elif self.role == 'drive' and kind == 'drive_request':
-                boot = data['boot_id']
-                if boot in self.retired_boots:
-                    raise ValueError('retired bench session')
-                if self.boot is not None and boot != self.boot:
-                    self.retired_boots.add(self.boot)
-                    self.invalidate()
-                self.boot = boot
+                if data['boot_id'] != boot or data['started_ns'] != started:
+                    raise ValueError('Drive request does not match bench epoch')
                 if type(data['issued_ns']) is not int or data['issued_ns'] < self.accept_after:
                     return
                 self.latest = ('drive ' + ' '.join([
@@ -182,6 +198,8 @@ class Bridge:
                     integer(gnss['stamp_ns']) if gnss.get('stamp_ns') is not None else '-1',
                     integer(gnss.get('received_monotonic_ns', 0)),
                     *self.status_fields(data)])
+            elif self.role == 'camera' and kind == 'camera_status':
+                self.settings = 'camera_status ' + ' '.join(camera_fields(data['camera_status']))
             elif self.role == 'camera' and kind == 'capture_input':
                 self.events.append('capture ' + ' '.join([
                     integer(data['capture_id']), integer(data['stamp_ns']), integer(data['free_slots']),
@@ -202,8 +220,7 @@ class Bridge:
                            number(drive['angular_radps'])])
         fields.append('1' if camera else '0')
         if camera:
-            fields.extend([integer(camera['capture_id']), camera['state'], integer(camera['free_slots']),
-                           str(int(camera['ready'] is True)), str(int(camera['station_received'] is True))])
+            fields.extend(camera_fields(camera))
         return fields
 
     def clock_running(self, now):
@@ -227,8 +244,9 @@ class Bridge:
             if not self.reset and sent >= self.accept_after and now - sent < 250_000_000:
                 self.publish_reply(line, event)
         if self.reset:
-            event = 'reset'
+            event = 'new_bench' if self.new_bench else 'reset'
             self.reset = False
+            self.new_bench = False
         elif self.events:
             event = self.events.popleft()
         else:
@@ -243,7 +261,7 @@ class Bridge:
 
     def publish_reply(self, line, event):
         fields = line.decode('ascii').split()
-        if not fields or event == 'reset':
+        if not fields or event in ('reset', 'new_bench'):
             return
         kind, *values = fields
         if kind in ('capture', 'image_retained'):

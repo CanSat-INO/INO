@@ -45,6 +45,20 @@ ino::EventState eventState(const std::string& state) {
     return ino::EventState::Pending;
 }
 
+std::optional<ino::CameraStatus> decodeCameraStatus(std::istream& in) {
+    ino::CameraStatus status;
+    std::string state;
+    std::uint32_t slots{};
+    if (!(in >> status.latest.capture_id >> state >> slots >> status.ready >> status.station_received))
+        return std::nullopt;
+    status.latest.state = eventState(state);
+    status.free_slots = slots;
+    status.valid = true;
+    if (status.latest.state == ino::EventState::Failed)
+        status.latest.error = ino::Error::CaptureFailed;
+    return status;
+}
+
 class Worker {
 public:
     Worker(std::string role, const std::string& mode)
@@ -55,7 +69,8 @@ public:
         std::string event;
         if (!(in >> now_ns >> event) || now_ns < 0) return;
         const ino::Stamp now{ino::ClockDomain::Monotonic, now_ns};
-        if (event == "reset" || (previous_ && now_ns <= *previous_)) {
+        if (event == "reset" || event == "new_bench" || (previous_ && now_ns <= *previous_)) {
+            if (event == "new_bench" && role_ == "camera") last_capture_ = 0;
             gate_.invalidate();
             main_ = {};
             drive_ = {};
@@ -277,15 +292,9 @@ private:
             drive.stop = ino::Stop::Normal;
         }
         if (in >> present && present == 1) {
-            std::string state;
-            std::uint32_t slots{};
-            if (in >> camera.latest.capture_id >> state >> slots >> camera.ready >> camera.station_received) {
-                camera.latest.state = eventState(state);
-                camera.free_slots = slots;
-                camera.valid = true;
+            if (const auto status = decodeCameraStatus(in)) {
+                camera = *status;
                 camera_status_at_ = now;
-                if (camera.latest.state == ino::EventState::Failed)
-                    camera.latest.error = ino::Error::CaptureFailed;
             }
         }
     }
@@ -367,7 +376,12 @@ private:
         inputs.now = now;
         std::uint64_t id{};
         std::string left, right;
-        if (event == "capture" && in >> id && id >= last_capture_) {
+        if (event == "camera_status") {
+            if (const auto status = decodeCameraStatus(in)) {
+                camera_status_ = *status;
+                camera_status_at_ = now;
+            }
+        } else if (event == "capture" && in >> id && id >= last_capture_) {
             std::int64_t stamp{};
             std::uint32_t slots{};
             std::array<ino::ImageHandle, 2> pair;
@@ -411,8 +425,12 @@ private:
                 camera_status_.station_received = true;
             }
         }
-        camera_status_.valid = camera_status_.latest.capture_id != 0;
-        inputs.status = camera_status_;
+        if (event != "idle" && event != "camera_status") {
+            camera_status_.valid = camera_status_.latest.capture_id != 0;
+            camera_status_at_ = now;
+        }
+        if (!ino::isFresh(camera_status_at_, now, 750000000)) camera_status_.valid = false;
+        inputs.status = camera_status_.valid ? camera_status_ : ino::CameraStatus{};
         if (inputs.pair && example_ && (*inputs.pair)[0].resource->readEncoded() &&
             (*inputs.pair)[1].resource->readEncoded()) {
             camera_status_.latest.state = ino::EventState::Held;

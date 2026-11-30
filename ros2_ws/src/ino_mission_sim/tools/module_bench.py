@@ -171,6 +171,8 @@ class Bench(Node):
         if self.modes['drive'] == 'external':
             self.send('drive', 'drive_settings', drive_settings=self.drive_settings,
                       encoder=self.sensors.get('encoder'), track_odometry=self.track_samples)
+        if self.modes['camera'] == 'external':
+            self.send('camera', 'camera_status', camera_status=self.camera_snapshot())
         if self.modes['station'] != 'disabled':
             self.send('station', 'telemetry', sensors=self.sensors.copy())
 
@@ -186,11 +188,11 @@ class Bench(Node):
             channel = 'wifi'
         payload = {'version': 1, 'role': role, 'kind': kind, 'channel': channel,
                    'wall_ns': time.time_ns(), 'bench_boot_id': self.boot_id,
-                   'bench_started_ns': self.started_ns, **data}
+                   'bench_started_ns': self.started_ns, 'bench_sent_ns': time.monotonic_ns(), **data}
         msg = String(data=json.dumps(payload, allow_nan=False))
         self.log.write(msg.data + '\n')
         self.events.publish(msg)
-        if kind not in ("telemetry", "sensors", "drive_request", "drive_settings"):
+        if kind not in ("telemetry", "sensors", "drive_request", "drive_settings", "camera_status"):
             print(msg.data, flush=True)
         if role in self.inputs:
             self.inputs[role].publish(msg)
