@@ -219,7 +219,10 @@ private:
                 emitMain("stop", stop);
                 if (mission_finished_) std::cout << " finished";
                 else if (out.stop_request == ino::Stop::Emergency) std::cout << " emergency";
-                else std::cout << (main_stop_latched_ ? " safe" : " normal");
+                else if (main_stop_latched_) std::cout << " safe";
+                else if (!explicit_stop && (!meta.valid || !gnss.valid ||
+                         !main_inputs_.sensors.attitude.meta.valid)) std::cout << " input_lost";
+                else std::cout << " normal";
             }
         } else if (!combined_ && example_ && meta.valid && !captured_) {
             captured_ = true;
@@ -234,9 +237,10 @@ private:
                      std::min(out.deploy->timeout_ms, ino::command_lifetime_ms)));
             std::cout << ' ' << out.deploy->request_id;
         } else if (out.diagnostic == ino::Error::None && out.capture && !explicit_stop &&
+                   out.capture->timeout_ms > 0 && out.capture->timeout_ms <= 15000 &&
                    out.capture->capture_id > std::max(last_capture_, bench_capture_id_)) {
             last_capture_ = out.capture->capture_id;
-            std::cout << "capture " << last_capture_;
+            std::cout << "capture " << last_capture_ << ' ' << out.capture->timeout_ms;
         } else if (!example_ && out.diagnostic != ino::Error::None && event == "sensors") {
             std::cout << "status " << (out.diagnostic == ino::Error::NotImplemented ?
                                        "NotImplemented" : "controller fault");

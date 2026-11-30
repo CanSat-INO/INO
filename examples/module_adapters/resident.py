@@ -248,9 +248,15 @@ class Bridge:
         kind, *values = fields
         if kind in ('capture', 'image_retained'):
             payload = {'capture_id': int(values[0])}
+            if kind == 'capture' and len(values) > 1:
+                payload['timeout_ms'] = int(values[1])
         elif kind == 'motor':
             payload = {'linear_mps': float(values[-2]), 'angular_radps': float(values[-1])}
             payload['request_id'] = int(values[0])
+            request = event.split()
+            if request[0] != 'drive' or payload['request_id'] != int(request[5]):
+                return
+            payload.update(bench_boot_id=int(request[1]), request_issued_ns=int(request[4]))
         elif kind in ('drive', 'stop', 'deploy'):
             keys = ('protocol', 'mission', 'sender_boot', 'receiver_boot', 'sequence',
                     'issued_ns', 'valid_for_ms')

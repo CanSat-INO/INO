@@ -205,7 +205,7 @@ class Bench(Node):
                 raise ValueError('expected JSON object')
             kind = data.get('kind')
             if role == 'main' and kind == 'capture':
-                self.request_capture(data.get('capture_id'))
+                self.request_capture(data.get('capture_id'), data.get('timeout_ms', 15000))
             elif role == 'main' and kind == 'deploy':
                 self.request_deployment(data)
             elif role == 'main' and kind == 'drive':
@@ -215,9 +215,9 @@ class Bench(Node):
                 if self.modes['main'] == 'external':
                     self.main_drive_deadline(data)
                 reason = data.get('reason', 'normal')
-                if reason not in ('normal', 'safe', 'emergency', 'finished'):
+                if reason not in ('normal', 'input_lost', 'safe', 'emergency', 'finished'):
                     raise ValueError('unknown stop reason')
-                self.main_stop_latched |= reason != 'normal'
+                self.main_stop_latched |= reason in ('safe', 'emergency', 'finished')
                 self.stop_motion()
                 self.send('drive', 'stop', reason=reason)
             elif role == 'drive' and kind == 'motor':
@@ -259,10 +259,13 @@ class Bench(Node):
         request_id = data.get('request_id')
         if type(request_id) is not int:
             raise ValueError('expected integer motor request ID')
-        expiry = self.expiries.pop(request_id, 0)
+        expiry, issued = self.expiries.pop(request_id, (0, 0))
         if request_id <= self.last_motor_id or time.monotonic() >= expiry:
             self.send('main', 'error', detail='expired or unknown motor request')
             return
+        scoped = data.get('bench_boot_id') == self.boot_id and data.get('request_issued_ns') == issued
+        if not scoped and (self.modes['main'] == 'external' or 'bench_boot_id' in data):
+            raise ValueError('motor reply belongs to an incompatible request session')
         if self.modes['main'] == 'external':
             if not self.external_motion_ready():
                 raise ValueError('Main permit or navigation expired')
@@ -275,7 +278,11 @@ class Bench(Node):
             _, data = self.delayed_motor
             self.delayed_motor = None
             # Delay exceeds the 250 ms request lease. The same gate handles it.
-            self.motor_reply(data)
+            try:
+                self.motor_reply(data)
+            except (ValueError, TypeError, KeyError) as error:
+                self.stop_motion()
+                self.send('main', 'error', module='drive', detail=str(error))
         if self.motion_deadline is not None and (time.monotonic() >= self.motion_deadline or not self.external_motion_ready()):
             self.stop_motion()
 
@@ -337,8 +344,13 @@ class Bench(Node):
     def request_drive(self, data, deadline=None):
         if self.motion is None:
             return
-        if deadline is not None and not self.external_motion_ready():
-            raise ValueError('Main motion requires logical deployment and fresh navigation inputs')
+        if deadline is not None:
+            if not self.external_motion_ready():
+                raise ValueError('Main motion requires logical deployment and fresh navigation inputs')
+            for key, limit in (('linear_mps', .2), ('angular_radps', .5)):
+                value = data[key]
+                if type(value) not in (int, float) or not math.isfinite(value) or abs(value) > limit:
+                    raise ValueError('Main speed exceeds virtual gate limits')
         if self.fault == 'motor_stop':
             self.motion.publish(Twist())
             self.send('main', 'error', detail='simulated motor stop')
@@ -349,11 +361,12 @@ class Bench(Node):
         elif self.modes['drive'] == 'external':
             self.counter += 1
             now = time.monotonic()
-            self.expiries = {key: expiry for key, expiry in self.expiries.items() if expiry > now}
-            self.expiries[self.counter] = min(now + 0.25, deadline) if deadline is not None else now + 0.25
+            self.expiries = {key: request for key, request in self.expiries.items() if request[0] > now}
+            expires = min(now + 0.25, deadline) if deadline is not None else now + 0.25
             issued = time.monotonic_ns()
             if self.fault == 'stale_cmd':
                 issued -= 300_000_000
+            self.expiries[self.counter] = expires, issued
             payload = dict(request_id=self.counter, boot_id=self.boot_id,
                            started_ns=self.started_ns, issued_ns=issued,
                            linear_mps=data['linear_mps'], angular_radps=data['angular_radps'],
@@ -373,7 +386,11 @@ class Bench(Node):
         now = time.monotonic_ns()
         imu, gnss = (self.sensors.get(key, {}) for key in ('imu', 'gnss'))
         orientation = imu.get('orientation_xyzw')
-        return (orientation is not None and all(map(math.isfinite, orientation))
+        geo = gnss.get('value')
+        return (isinstance(geo, dict) and all(
+                    type(geo.get(key)) in (int, float) and math.isfinite(geo[key]) and abs(geo[key]) <= bound
+                    for key, bound in (('latitude_deg', 90), ('longitude_deg', 180), ('altitude_m', math.inf)))
+                and orientation is not None and all(map(math.isfinite, orientation))
                 and math.hypot(*orientation) > 0
                 and 0 <= now - imu.get('received_monotonic_ns', 0) < 750_000_000
                 and gnss.get('valid') is True
@@ -394,7 +411,9 @@ class Bench(Node):
         self.drive_status = dict(linear_mps=msg.linear.x, angular_radps=msg.angular.z,
                                  received_monotonic_ns=time.monotonic_ns())
 
-    def request_capture(self, capture_id):
+    def request_capture(self, capture_id, timeout_ms=15000):
+        if type(timeout_ms) is not int or not 0 < timeout_ms <= 15000:
+            raise ValueError('capture timeout must be within 1–15000 ms')
         if self.modes['camera'] == 'disabled':
             self.send('main', 'error', detail='camera disabled')
             return
@@ -411,7 +430,7 @@ class Bench(Node):
         self.last_capture_id = capture_id
         self.capture_state(capture_id, 'accepted')
         self.send('camera', 'capture_request', capture_id=capture_id)
-        self.capture_job = (capture_id, time.monotonic() + 15, self.sim_stamp)
+        self.capture_job = (capture_id, time.monotonic() + timeout_ms / 1000, self.sim_stamp)
 
     def capture_tick(self):
         if self.capture_job is None:
