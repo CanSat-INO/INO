@@ -45,5 +45,5 @@ def results(package=PACKAGE):
     return sorted(rows,key=lambda r:r['name'],reverse=True)
 
 def csv_results(rows):
-    stream=io.StringIO(newline='');fields=['name','kind','state','controller','distance_m','landing_speed_mps']
+    stream=io.StringIO(newline='');fields=['name','kind','state','controller','distance_m','landing_speed_mps','project_id']
     w=csv.DictWriter(stream,fieldnames=fields,extrasaction='ignore');w.writeheader();w.writerows(rows);return stream.getvalue()

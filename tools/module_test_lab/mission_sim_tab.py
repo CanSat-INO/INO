@@ -7,6 +7,7 @@ from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QComboBox,QPushButton,QDoubleSpinBox,QSpinBox,QCheckBox,QLineEdit,QFileDialog,QMessageBox,QPlainTextEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 from camera_bridge import ros_environment,read_json
+from simulation_runs import mark_run, filter_rows
 from mission_bridge import PACKAGE,load_config,results,csv_results
 
 class MissionSimTab(QWidget):
@@ -38,7 +39,12 @@ class MissionSimTab(QWidget):
             b=QPushButton(title);b.clicked.connect(fn);actions.addWidget(b);self.actions.append(b)
         self.stop_button=QPushButton('停止');self.stop_button.clicked.connect(self.stop);self.stop_button.setEnabled(False);actions.addWidget(self.stop_button);layout.addLayout(actions)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
-        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['実行','試験','結果','制御コード種別','着地鉛直速度 (m/s)']);self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents);layout.addWidget(self.table)
+        self.table=QTableWidget(0,6);self.table.setHorizontalHeaderLabels(['実行','試験','結果','制御コード種別','着地鉛直速度 (m/s)','プロジェクト']);self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents);layout.addWidget(self.table)
+        self.all_results=QComboBox()
+        self.all_results.addItem('現在のプロジェクト',False)
+        self.all_results.addItem('全プロジェクト・未分類',True)
+        self.all_results.currentIndexChanged.connect(self.refresh)
+        layout.addWidget(self.all_results)
         row=QHBoxLayout()
         for title,fn in [('結果を更新',self.refresh),('選択結果を開く',self.open_result),('比較CSV保存',self.export)]:b=QPushButton(title);b.clicked.connect(fn);row.addWidget(b)
         layout.addLayout(row);self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600);self.log.setMaximumHeight(140);layout.addWidget(self.log)
@@ -84,6 +90,7 @@ class MissionSimTab(QWidget):
             cfg=self.collect();mode=self.mode.currentData()
             if mode=='sil' and not Path(self.source.text()).is_file():raise ValueError('本番の判断ロジックを呼ぶPC用.cppアダプターを指定してください。')
             out=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6]);out.mkdir(parents=True)
+            mark_run(out, self.mode.currentData())
             path=out/'input.json';path.write_text(json.dumps(cfg,indent=2,allow_nan=False));load_config(mode,path)
             args=['--config',str(path),'--out',str(out),'--wall-timeout',str(self.timeout.value()*60)]
             if self.headless.isChecked():args.append('--headless')
@@ -136,9 +143,9 @@ class MissionSimTab(QWidget):
                 d=read_json(self.runtime/name);self.status.setText(str({k:d[k] for k in ('phase','reason','done','altitude_m','truth_distance_m','goal_distance_m') if k in d}));break
             except (OSError,ValueError):pass
     def refresh(self):
-        self.rows=results();self.table.setRowCount(len(self.rows))
+        self.rows=filter_rows(results(), self.all_results.currentData());self.table.setRowCount(len(self.rows))
         for i,r in enumerate(self.rows):
-            for j,v in enumerate([r['name'],r['kind'],r['state'],{'user_native_adapter':'ユーザーC++アダプター','connection_example_only':'停止する接続例','legacy_2025_reference':'去年版の参照コード'}.get(r['controller'],r['controller']),f"{r['landing_speed_mps']:.3f}" if isinstance(r['landing_speed_mps'],(int,float)) else r['landing_speed_mps']]):self.table.setItem(i,j,QTableWidgetItem('' if v is None else str(v)))
+            for j,v in enumerate([r['name'],r['kind'],r['state'],{'user_native_adapter':'ユーザーC++アダプター','connection_example_only':'停止する接続例','legacy_2025_reference':'去年版の参照コード'}.get(r['controller'],r['controller']),f"{r['landing_speed_mps']:.3f}" if isinstance(r['landing_speed_mps'],(int,float)) else r['landing_speed_mps'],r['project_id'] or '未分類']):self.table.setItem(i,j,QTableWidgetItem('' if v is None else str(v)))
     def open_result(self):
         i=self.table.currentRow()
         if 0<=i<len(self.rows):QDesktopServices.openUrl(QUrl.fromLocalFile(self.rows[i]['folder']))

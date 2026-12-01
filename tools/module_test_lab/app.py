@@ -729,7 +729,7 @@ class TestLab(QMainWindow):
                         "\n".join(summary) + "\n\n"
                         "添付したCSV・ソースコードも送信対象です。\n"
                         "個人情報・パスワード・トークンなどを含まないか確認しましたか？\n"
-                        "公開リポジトリへの送信は禁止します。同じIDは上書きしません。")
+                        "公開先への送信には当該プロジェクト・リポジトリ・ブランチへの公開同意が必要です。同じIDは上書きしません。")
             if QMessageBox.question(self, "GitHub送信の最終確認", question,
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                 return
@@ -752,7 +752,7 @@ class TestLab(QMainWindow):
         elif action == "upload":
             msg = (f"送信した実験: {result['uploaded']}件\n"
                    f"登録済みで送信不要: {result['skipped']}件\n"
-                   "GitHub上の experiments/records に記録されます。")
+                   "プロジェクト共有では data/ino/projects/<ID>/records に記録されます。")
         else:
             self.refresh_ledger()
             if hasattr(self, 'v16_journal_tab'):

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.parse import quote
 import re
 import subprocess
 import tempfile
@@ -110,6 +111,11 @@ class ProjectAPI(GitHubSync):
         if not isinstance(info, dict) or type(info.get('private')) is not bool:
             raise SyncError('GitHubの公開設定を確認できません。同期を停止しました。')
         private = info['private']
+        if writing:
+            permissions = info.get('permissions')
+            if not isinstance(permissions, dict) or permissions.get('push') is not True:
+                raise SyncError('GitHubへの書き込み権限を確認できません。')
+            self._api('GET', f'repos/{self.repo}/branches/{quote(self.branch, safe="")}')
         if writing and not private:
             try:
                 approved = bool(project_id) and project_settings.public_consent_matches(
@@ -218,18 +224,19 @@ class ProjectAPI(GitHubSync):
             new[pid]=(entry.get('sha'),doc);result.append(doc)
         return {'projects':result,'cache':new,'private':private}
 
-    def cycle(self,doc,local,attachment_root,deleted,cache=None,shared_root=""):
+    def cycle(self,doc,local,attachment_root,deleted,cache=None,shared_root="", *, upload=True, download=True):
         project_id=project_share.validate(doc)['id']
         if any(not isinstance(r,dict) or not isinstance(r.get('id'),str) for r in local):
             raise SyncError('ローカル台帳のIDを確認してください。')
         if len({r['id'] for r in local})!=len(local):raise SyncError('ローカル台帳に重複IDがあります。')
         root=f'{REMOTE}/{project_id}'
-        self._check_project_visibility(writing=True,project_id=project_id)
+        self._check_project_visibility(writing=upload,project_id=project_id)
         raw=self._get_file(root+'/project.json')
         if raw is None:
-            self._put_new_file(root+'/project.json',
-                (json.dumps(doc,ensure_ascii=False,sort_keys=True)+'\n').encode(),
-                f'projects: share {project_id[:8]}')
+            if upload:
+                self._put_new_file(root+'/project.json',
+                    (json.dumps(doc,ensure_ascii=False,sort_keys=True)+'\n').encode(),
+                    f'projects: share {project_id[:8]}')
             metadata_differs=False
         else:
             if len(raw)>project_share.MAX_BYTES:raise SyncError('共有プロジェクト情報が大きすぎます。')
@@ -245,7 +252,7 @@ class ProjectAPI(GitHubSync):
         # Only a small batch is transferred per cycle. Cached blob IDs avoid
         # downloading the same manifests or attachments every minute.
         processed=0
-        for rid,rec in sorted(local.items()):
+        for rid,rec in sorted(local.items()) if upload else ():
             try:
                 validate_record(rec,project_id)
                 fingerprint=digest(rec)
@@ -256,13 +263,18 @@ class ProjectAPI(GitHubSync):
                 if fingerprint==known[1]:confirmed[rid]=fingerprint
                 else:conflicts.add(rid)
                 continue
-            if processed>=BATCH:continue
+            if processed>=BATCH and download:continue
             processed+=1
             if entry:
                 remote,storage=self.read_envelope(root,rid)
                 if storage:transports.append((remote,storage))
                 remote_digest=digest(remote);cache[rid]=(entry.get('sha'),remote_digest)
                 if fingerprint==remote_digest:confirmed[rid]=fingerprint
+                else:conflicts.add(rid)
+                continue
+            legacy = self.find_legacy_record(rid)
+            if legacy is not None:
+                if legacy == rec:confirmed[rid]=fingerprint
                 else:conflicts.add(rid)
                 continue
             try:
@@ -275,7 +287,7 @@ class ProjectAPI(GitHubSync):
                 self._put_new_file(f'{root}/attachments/{rid}/{name}',raw,f'projects: attach {rid[:8]}')
             self._put_new_file(f'{root}/records/{rid}.json',payload(rec,storage),f'projects: record {rid[:8]}')
             confirmed[rid]=fingerprint;sent+=1
-        for rid,entry in sorted(listing.items()):
+        for rid,entry in sorted(listing.items()) if download else ():
             if rid in local or rid in deleted:continue
             if len(received)>=BATCH:break
             rec,storage=self.read_envelope(root,rid)
@@ -291,7 +303,7 @@ class ProjectAPI(GitHubSync):
             received.append((rec,content,storage))
             cache[rid]=(entry.get('sha'),digest(rec))
         return {'cache':cache,'confirmed':confirmed,'sent':sent,'conflicts':sorted(conflicts),
-                'blocked':blocked,'received':received,'metadata_differs':metadata_differs,'transports':transports}
+                'blocked':blocked,'remote':len(listing),'received':received,'metadata_differs':metadata_differs,'transports':transports}
 
     def read_record(self,root,rid):
         return self.read_envelope(root,rid)[0]

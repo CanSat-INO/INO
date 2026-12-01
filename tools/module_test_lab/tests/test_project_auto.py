@@ -29,7 +29,8 @@ class FakeAPI(core.ProjectAPI):
     def _api(self,method,endpoint,data=None,*,allow_404=False):
         if self.cancelled():raise core.Cancelled('cancelled')
         server=self.server;server.calls.append((method,endpoint))
-        if endpoint==f'repos/{self.repo}':return {'private':server.private}
+        if endpoint==f'repos/{self.repo}':return {'private':server.private,'permissions':{'push':True}}
+        if endpoint.startswith(f'repos/{self.repo}/branches/'):return {'name':self.branch}
         prefix=f'repos/{self.repo}/contents/'
         assert endpoint.startswith(prefix),endpoint
         path=unquote(endpoint[len(prefix):].split('?',1)[0])
@@ -97,6 +98,27 @@ class ProjectAutoTests(unittest.TestCase):
         self.assertTrue((records.ATTACHMENTS_DIR/original['id']/item['name']).is_file())
         self.assertEqual(core.receive(result['received'])['added'],0)
 
+    def test_manual_then_auto_and_legacy_do_not_duplicate(self):
+        from github_sync import GitHubSync, REMOTE_RECORDS
+        rec = self.record()
+        sync = GitHubSync('club/data')
+        with patch.object(sync, '_project_api', return_value=self.api), \
+             patch.object(core.project_settings, 'read', return_value={'shared_root': ''}), \
+             patch.object(store, 'read_project', return_value=self.project):
+            self.assertEqual(sync.upload([rec['id']])['uploaded'], 1)
+            writes = dict(self.server.files)
+            self.assertEqual(self.cycle()['sent'], 0)
+            self.assertEqual(self.server.files, writes)
+            self.server.files[f"{REMOTE_RECORDS}/{rec['id']}.json"] = core.payload(rec)
+            self.server.files.pop(f"{self.remote}/records/{rec['id']}.json")
+            writes = dict(self.server.files)
+            self.assertEqual(self.cycle()['sent'], 0)
+            self.assertEqual(self.server.files, writes)
+            self.server.private = False
+            with self.assertRaises(core.SyncError):
+                sync.upload([rec['id']])
+            self.assertEqual(self.server.files, writes)
+
     def test_same_record_conflict_never_overwrites_either_pc(self):
         rec=self.record();self.cycle()
         remote_before=dict(self.server.files)
@@ -153,7 +175,7 @@ class ProjectAutoTests(unittest.TestCase):
         third=self.cycle(second['cache'])
         self.assertEqual(third['sent'],0)
         self.assertTrue(all(method=='GET' for method,path in self.server.calls))
-        self.assertEqual(len(self.server.calls),3) # repo privacy, metadata, directory only
+        self.assertEqual(len(self.server.calls),4) # repo, branch, metadata, directory
         self.assertFalse((records.DATA_DIR/'.autosync/ledger-before-import.json').exists())
 
     def test_locally_deleted_record_is_not_resurrected(self):

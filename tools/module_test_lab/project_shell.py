@@ -206,7 +206,7 @@ def install_project_shell(window):
     heading.setText('CanSat Simulation')
     info = window.findChild(QLabel, 'moduleLabSubtitle')
     info.setTextFormat(Qt.PlainText)
-    info.setText('プロジェクト：' + title + ' ｜ OFFLINE LAB・実機接続なし'
+    info.setText('プロジェクト：' + title + ' ｜ ローカル試験・ROS/Gazebo・任意GitHub共有'
                  + (' ｜ 確認用・一時データ' if os.environ.get('CANSAT_LAB_PREVIEW') == '1' else ''))
     info.setWordWrap(True)
     switch = QPushButton('プロジェクト切替')

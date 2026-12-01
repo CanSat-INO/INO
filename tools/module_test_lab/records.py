@@ -23,6 +23,8 @@ ATTACHMENTS_DIR = DATA_DIR / "attachments"
 FORMAT = "cansat-module-lab-records"
 FORMAT_VERSION = 1
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+MAX_BUNDLE_BYTES = 128 * 1024 * 1024
+MAX_BUNDLE_MEMBERS = 20_001
 _mutex = threading.RLock()
 _transaction_state = threading.local()
 
@@ -183,62 +185,86 @@ def export_bundle(record_ids: list[str], destination: Path) -> int:
 def import_bundle(bundle_path: Path) -> dict:
     existing = load_records()
     known = {r["id"]: r for r in existing}
-    added = 0
-    skipped = 0
-    conflicts = 0
-    with zipfile.ZipFile(bundle_path) as z:
-        if "records.json" not in z.namelist() or z.getinfo("records.json").file_size > 2_000_000:
+    skipped = conflicts = 0
+    staged = []
+    with zipfile.ZipFile(bundle_path) as archive, tempfile.TemporaryDirectory(
+            prefix=".bundle-", dir=ATTACHMENTS_DIR) as scratch:
+        infos = archive.infolist()
+        members = {info.filename: info for info in infos}
+        if (len(infos) != len(members) or len(infos) > MAX_BUNDLE_MEMBERS or
+                sum(info.file_size for info in infos) > MAX_BUNDLE_BYTES):
+            raise ValueError("実験ZIPの容量・ファイル数または重複名が不正です。")
+        if "records.json" not in members or members["records.json"].file_size > 2_000_000:
             raise ValueError("Invalid experiment ZIP (records.json missing or too large)")
-        obj = json.loads(z.read("records.json"))
-        if obj.get("format") != FORMAT or obj.get("version") != FORMAT_VERSION:
+        obj = json.loads(archive.read("records.json"))
+        if not isinstance(obj, dict) or obj.get("format") != FORMAT or obj.get("version") != FORMAT_VERSION:
             raise ValueError("Unsupported ZIP record format")
-        records = obj.get("records", [])
-        if not isinstance(records, list) or len(records) > 1000:
+        entries = obj.get("records", [])
+        if not isinstance(entries, list) or len(entries) > 1000:
             raise ValueError("Too many records")
-        staged = []
-        for rec in records:
-            rec = project_store.validate_record_project(rec, allow_unclassified=True)
-            rid = rec.get("id")
-            if not isinstance(rid, str) or len(rid) != 32 or not all(c in "0123456789abcdef" for c in rid):
-                raise ValueError("Invalid record ID")
+        seen_ids = set()
+        for entry in entries:
+            record = project_store.validate_record_project(entry, allow_unclassified=True)
+            rid = record.get("id")
+            if not isinstance(rid, str) or not project_store.ID_RE.fullmatch(rid) or rid in seen_ids:
+                raise ValueError("Invalid or duplicate record ID")
+            seen_ids.add(rid)
+            items = record.get("attachments", [])
+            if not isinstance(items, list) or len(items) > 20:
+                raise ValueError("Too many attachments")
+            names = set()
+            attachments = []
+            for item in items:
+                name = item.get("name") if isinstance(item, dict) else None
+                if (not isinstance(name, str) or name in ("", ".", "..") or
+                        Path(name).name != name or "/" in name or chr(92) in name or
+                        name.casefold() in names):
+                    raise ValueError("Invalid or duplicate attachment filename")
+                names.add(name.casefold())
+                info = members.get(f"attachments/{rid}/{name}")
+                if info is None or info.is_dir() or info.file_size > MAX_ATTACHMENT_BYTES:
+                    raise ValueError("Missing or oversized attachment")
+                attachments.append((name, item, info))
             if rid in known:
-                if known[rid] == rec:
+                if known[rid] == record:
                     skipped += 1
                 else:
                     conflicts += 1
                 continue
-            items = rec.get("attachments", [])
-            if not isinstance(items, list) or len(items) > 20:
-                raise ValueError("Too many attachments")
-            content = []
-            for a in items:
-                name = a.get("name")
-                if (not isinstance(name, str) or name in ("", ".", "..") or
-                    Path(name).name != name or "/" in name or "\\" in name):
-                    raise ValueError("Invalid attachment filename")
-                zip_name = f"attachments/{rid}/{name}"
-                if zip_name not in z.namelist():
-                    raise ValueError(f"Missing attachment: {name}")
-                info = z.getinfo(zip_name)
-                if info.file_size > MAX_ATTACHMENT_BYTES:
-                    raise ValueError("Attachment too large")
-                raw = z.read(zip_name)
-                if hashlib.sha256(raw).hexdigest() != a.get("sha256"):
-                    raise ValueError("Attachment checksum mismatch")
-                content.append((name, raw))
-            staged.append((rec, content))
-            known[rid] = rec
-        # All validation completed before modifying the ledger.
-        for rec, content in staged:
-            directory = ATTACHMENTS_DIR / rec["id"]
-            directory.mkdir(parents=True, exist_ok=True)
-            for name, raw in content:
-                (directory / name).write_bytes(raw)
-            existing.append(rec)
-            added += 1
-        if staged:
-            save_records(existing)
-    return {"added": added, "skipped": skipped, "conflicts": conflicts}
+            target = project_store._safe_chain(ATTACHMENTS_DIR / rid)
+            if target.exists():
+                raise ValueError("既存の添付フォルダーを保護するため取り込みを中止しました。")
+            stage = Path(scratch) / rid
+            stage.mkdir()
+            for name, item, info in attachments:
+                digest = hashlib.sha256()
+                size = 0
+                with archive.open(info) as incoming, (stage / name).open("xb") as output:
+                    for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
+                        size += len(chunk)
+                        if size > info.file_size or size > MAX_ATTACHMENT_BYTES:
+                            raise ValueError("Attachment too large")
+                        digest.update(chunk)
+                        output.write(chunk)
+                if (size != info.file_size or item.get("bytes", size) != size or
+                        digest.hexdigest() != item.get("sha256")):
+                    raise ValueError("Attachment checksum or size mismatch")
+            staged.append((record, stage, target))
+        created = []
+        try:
+            for _, stage, target in staged:
+                target.mkdir()  # Exclusive reservation, including an existing empty directory.
+                created.append(target)
+                for source in stage.iterdir():
+                    with source.open("rb") as incoming, (target / source.name).open("xb") as output:
+                        shutil.copyfileobj(incoming, output, 1024 * 1024)
+            if staged:
+                save_records(existing + [record for record, _, _ in staged])
+        except BaseException:
+            for target in reversed(created):
+                shutil.rmtree(target)
+            raise
+    return {"added": len(staged), "skipped": skipped, "conflicts": conflicts}
 
 
 def export_csv(destination: Path) -> int:

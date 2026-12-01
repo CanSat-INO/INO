@@ -67,6 +67,6 @@ def list_results(package=PACKAGE):
 
 def results_csv(rows):
     stream=io.StringIO(newline='')
-    fields=['name','mode','status','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s']
+    fields=['name','mode','status','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s','project_id']
     writer=csv.DictWriter(stream,fieldnames=fields,extrasaction='ignore');writer.writeheader();writer.writerows(rows)
     return stream.getvalue()
