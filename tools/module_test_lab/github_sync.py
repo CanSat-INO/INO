@@ -214,16 +214,10 @@ class GitHubSync:
             manifest_path = f"{REMOTE_RECORDS}/{rid}.json"
             # Refuse ID collisions across both the old and new layouts.
             # Identical legacy records remain at their old path; never duplicate them.
-            existing_anywhere = False
-            for root in (REMOTE_RECORDS, LEGACY_REMOTE_RECORDS):
-                previous = self._get_file(f"{root}/{rid}.json")
-                if previous is not None:
-                    if previous != manifest:
-                        raise SyncError(
-                            f"ID {rid[:12]} の記録がGitHub上に既に存在し、内容が異なります。"
-                            "新旧いずれの保存先も上書きしません。")
-                    existing_anywhere = True
-            if existing_anywhere:
+            previous = self.find_legacy_record(rid)
+            if previous is not None:
+                if previous != rec:
+                    raise SyncError(f"ID {rid[:12]} の旧形式記録と内容が異なります。")
                 skipped += 1
                 continue
             # Write attachments BEFORE manifest so partially finished pushes

@@ -24,7 +24,7 @@ def test_results_filter_preserves_legacy_and_project_ownership(tmp_path, monkeyp
     assert [row["folder"] for row in filter_rows(rows, False)] == [str(legacy)]
 
 
-@pytest.mark.parametrize("failure", ["aggregate", "duplicate", "corrupt", "existing", "interrupted"])
+@pytest.mark.parametrize("failure", ["aggregate", "duplicate", "corrupt", "existing", "interrupted", "after_commit"])
 def test_failed_bundle_preserves_ledger_and_attachments(tmp_path, monkeypatch, failure):
     monkeypatch.delenv(project_store.PROJECT_ENV, raising=False)
     monkeypatch.setattr(records, "DATA_DIR", tmp_path)
@@ -54,14 +54,23 @@ def test_failed_bundle_preserves_ledger_and_attachments(tmp_path, monkeypatch, f
     if failure == "existing":
         target.mkdir()
         (target / "data.csv").write_bytes(b"orphan")
-    if failure == "interrupted":
-        def interrupt(*_):
+    if failure in ("interrupted", "after_commit"):
+        save = records.save_records
+
+        def interrupt(entries):
+            if failure == "after_commit":
+                save(entries)
             raise KeyboardInterrupt
+
         monkeypatch.setattr(records, "save_records", interrupt)
-    with pytest.raises(KeyboardInterrupt if failure == "interrupted" else ValueError):
+    with pytest.raises(KeyboardInterrupt if failure in ("interrupted", "after_commit") else ValueError):
         records.import_bundle(path)
-    assert records.RECORDS_FILE.read_bytes() == before
     assert preserved.read_bytes() == b"preserve"
+    if failure == "after_commit":
+        assert any(item["id"] == rid for item in records.load_records())
+        assert (target / "data.csv").read_bytes() == raw
+        return
+    assert records.RECORDS_FILE.read_bytes() == before
     if failure == "existing":
         assert (target / "data.csv").read_bytes() == b"orphan"
     else:

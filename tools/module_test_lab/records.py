@@ -25,6 +25,7 @@ FORMAT_VERSION = 1
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_BUNDLE_BYTES = 128 * 1024 * 1024
 MAX_BUNDLE_MEMBERS = 20_001
+MAX_ARCHIVE_BYTES = MAX_BUNDLE_BYTES + 8 * 1024 * 1024
 _mutex = threading.RLock()
 _transaction_state = threading.local()
 
@@ -183,6 +184,8 @@ def export_bundle(record_ids: list[str], destination: Path) -> int:
 
 @locked
 def import_bundle(bundle_path: Path) -> dict:
+    if bundle_path.stat().st_size > MAX_ARCHIVE_BYTES:
+        raise ValueError("実験ZIPのファイル容量が上限を超えています。")
     existing = load_records()
     known = {r["id"]: r for r in existing}
     skipped = conflicts = 0
@@ -252,6 +255,7 @@ def import_bundle(bundle_path: Path) -> dict:
             staged.append((record, stage, target))
         created_dirs = []
         created_files = []
+        ledger_before = hashlib.sha256(RECORDS_FILE.read_bytes()).digest()
         try:
             for _, stage, target in staged:
                 if not target.exists():
@@ -266,10 +270,13 @@ def import_bundle(bundle_path: Path) -> dict:
             if staged:
                 save_records(existing + [record for record, _, _ in staged])
         except BaseException:
-            for dest in reversed(created_files):
-                dest.unlink()
-            for target in reversed(created_dirs):
-                target.rmdir()
+            # An interrupt can arrive immediately after the atomic ledger replace.
+            # Keep its attachments if the new ledger is already visible.
+            if hashlib.sha256(RECORDS_FILE.read_bytes()).digest() == ledger_before:
+                for dest in reversed(created_files):
+                    dest.unlink()
+                for target in reversed(created_dirs):
+                    target.rmdir()
             raise
     return {"added": len(staged), "skipped": skipped, "conflicts": conflicts}
 
