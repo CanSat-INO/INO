@@ -2,7 +2,7 @@
 from __future__ import annotations
 import os
 from PySide6.QtCore import Qt, QEvent, QTimer
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QGroupBox, QLabel, QPushButton, QScrollArea
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QGroupBox, QLabel, QPushButton, QScrollArea, QMessageBox
 import project_store as store
 import records
 from project_theme import apply_space_theme
@@ -48,6 +48,9 @@ class ProjectDashboard(QWidget):
             settings=QPushButton('共有設定（年度・班／GitHub／ZIPの場所）…')
             settings.setObjectName('projectStorageSettings');settings.clicked.connect(lambda:configure(host))
             root.addWidget(settings)
+            public_consent = QPushButton('Public共有への同意…')
+            public_consent.clicked.connect(self.confirm_public_consent)
+            root.addWidget(public_consent)
         groups = (
             ('センサー・解析', (('センサーCSV解析', 'センサー実験・ログ解析'),)),
             ('実験・記録', (('実験台帳', '実験記録・コード版管理（v16）'), ('結果ダッシュボード', '結果ダッシュボード'))),
@@ -181,6 +184,25 @@ class ProjectDashboard(QWidget):
         for layout in layouts:
             if layout is not None and layout.direction() != direction:
                 layout.setDirection(direction)
+
+    def confirm_public_consent(self):
+        from project_settings import current_destination, grant_public_consent
+        project_id = store.active_id()
+        try:
+            repo, branch = current_destination()
+            project = store.read_project(project_id)
+            answer = QMessageBox.question(
+                self, 'Public共有への同意',
+                f'プロジェクト「{project.name}」の公開先は {repo} / {branch} です。\n'
+                'プロジェクト情報、現在および今後の実験記録、GitHub添付と共有ZIPの参照情報が'
+                'インターネット上に公開される可能性があります。\n'
+                '同意を記録しますか？ この操作では送信や自動共有の開始は行いません。',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer == QMessageBox.Yes:
+                grant_public_consent(project_id, repo, branch)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, '公開同意を保存できません', str(exc))
 
     def share_project(self):
         from project_share_dialogs import export_project
