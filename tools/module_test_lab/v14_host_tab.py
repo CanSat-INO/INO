@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from project_store import export_path
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -73,18 +74,23 @@ class HostCppV14Tab(QWidget):
         case_row.addWidget(choose_csv)
         lay.addLayout(case_row)
 
-        bar = QHBoxLayout()
+        bar = QVBoxLayout()
         self.trusted = QCheckBox('選択したC++ソースを信頼し、PC上でコンパイル・実行することを理解しました')
         self.trusted.toggled.connect(self._update_button)
-        bar.addWidget(self.trusted, 1)
+        bar.addWidget(self.trusted)
+
+        action_buttons = QHBoxLayout()
         self.run_button = QPushButton('▶ ホスト試験を実行')
         self.run_button.setEnabled(False)
         self.run_button.clicked.connect(self.start_run)
-        bar.addWidget(self.run_button)
+        action_buttons.addWidget(self.run_button)
+
         self.save_button = QPushButton('結果をCSV/JSON保存')
         self.save_button.setEnabled(False)
         self.save_button.clicked.connect(self.save_report)
-        bar.addWidget(self.save_button)
+        action_buttons.addWidget(self.save_button)
+
+        bar.addLayout(action_buttons)
         lay.addLayout(bar)
 
         self.summary = QLabel('未実行：同梱のデモコードとサンプルCSVで操作を確認できます。')
@@ -179,7 +185,7 @@ class HostCppV14Tab(QWidget):
         if self.last_run is None:
             return
         chosen, selected_filter = QFileDialog.getSaveFileName(
-            self, '検証結果を保存', 'cansat_v14_host_report.csv',
+            self, '検証結果を保存', export_path('cansat_v14_host_report.csv'),
             'CSV (*.csv);;JSON (*.json)')
         if not chosen:
             return

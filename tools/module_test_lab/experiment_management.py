@@ -23,7 +23,8 @@ BATCH_SCHEMA = 'cansat.experiment.batch'
 FORMAT_VERSION = 1
 MAX_CASES = 40
 MAX_BYTES = 5_000_000
-HISTORY_DIR = Path.home() / 'cansat_module_lab_data' / 'v12_experiment_batches'
+from records import DATA_DIR
+HISTORY_DIR = DATA_DIR / 'v12_experiment_batches'
 _ID = re.compile(r'^[0-9a-f]{32}$')
 
 

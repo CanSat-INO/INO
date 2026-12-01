@@ -90,9 +90,11 @@ def _attachment_files(selected_ids: list[str]) -> list[tuple[str, Path]]:
 def _archive_root(archive_dir: Path | None) -> Path:
     if archive_dir is not None:
         return Path(archive_dir)
-    return records.DATA_DIR.parent / TRASH_DIR_NAME
+    from project_store import active_id, trash_dir
+    return trash_dir() if active_id() else records.DATA_DIR.parent / TRASH_DIR_NAME
 
 
+@records.locked
 def delete_selected(record_ids: list[str], archive_dir: Path | None = None) -> dict:
     """Archive and remove *only* the selected local records and their files."""
     ids = list(dict.fromkeys(record_ids))
@@ -161,6 +163,7 @@ def _hash_file(path: Path) -> str:
     return h.hexdigest()
 
 
+@records.locked
 def restore_archive(archive: Path) -> dict:
     """Restore only absent records, never overwrite existing local IDs or files."""
     archive = Path(archive)
@@ -178,6 +181,8 @@ def restore_archive(archive: Path) -> dict:
         restored = obj.get("records")
         if not isinstance(restored, list) or not restored:
             raise TrashError("ZIPに復元可能な記録がありません。")
+        import project_store
+        restored = [project_store.validate_record_project(r) for r in restored]
         ids = [r.get("id") for r in restored if isinstance(r, dict)]
         if (len(ids) != len(restored) or len(ids) != len(set(ids)) or
             any(not isinstance(x, str) or not ID_PATTERN.fullmatch(x) for x in ids)):

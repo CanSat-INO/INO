@@ -268,7 +268,7 @@ class PhaseSimulationV17Tab(QWidget):
             return
         suffix = 'csv' if kind == 'csv' else 'json'
         filetypes = ('CSV (*.csv)' if kind == 'csv' else 'JSON (*.json)')
-        suggested = f'v17_virtual_{self.result.mode}_{self.result.scenario}.{suffix}'
+        suggested = export_path(f'v17_virtual_{self.result.mode}_{self.result.scenario}.{suffix}')
         path, _ = QFileDialog.getSaveFileName(self, '仮想試験結果の保存', suggested, filetypes)
         if not path:
             return

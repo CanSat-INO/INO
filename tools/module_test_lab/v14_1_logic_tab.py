@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from project_store import export_path
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -82,16 +83,21 @@ class PortableModulesTab(QWidget):
             line.addWidget(choose)
             lay.addLayout(line)
 
-        commands = QHBoxLayout()
+        commands = QVBoxLayout()
         self.trusted = QCheckBox('選択したC++を信頼し、PCでコンパイル・実行することを理解しました')
         self.trusted.toggled.connect(self.update_buttons)
-        commands.addWidget(self.trusted, 1)
+        commands.addWidget(self.trusted)
+
+        action_buttons = QHBoxLayout()
         self.run_button = QPushButton('▶ モジュール試験を実行')
         self.run_button.clicked.connect(self.start_test)
-        commands.addWidget(self.run_button)
+        action_buttons.addWidget(self.run_button)
+
         self.save_button = QPushButton('結果をCSV/JSON保存')
         self.save_button.clicked.connect(self.save_report)
-        commands.addWidget(self.save_button)
+        action_buttons.addWidget(self.save_button)
+
+        commands.addLayout(action_buttons)
         lay.addLayout(commands)
 
         self.summary = QLabel('未実行：モジュールを選び、サンプルで動作を確認してください。')
@@ -215,7 +221,7 @@ class PortableModulesTab(QWidget):
         if self.last_report is None:
             return
         name, file_type = QFileDialog.getSaveFileName(self, '試験結果を保存',
-                                                     f'cansat_{self.last_report.module}_v14_1.csv',
+                                                     export_path(f'cansat_{self.last_report.module}_v14_1.csv'),
                                                      'CSV (*.csv);;JSON (*.json)')
         if not name:
             return

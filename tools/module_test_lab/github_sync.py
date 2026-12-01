@@ -121,6 +121,9 @@ class GitHubSync:
         """Copy the entire local ledger before the first remote import."""
         records.setup_data()
         backup_root = records.DATA_DIR.parent / (records.DATA_DIR.name + "_backups")
+        import project_store
+        if project_store.active_id():
+            backup_root = project_store.backup_dir() / 'github'
         backup_root.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         dest = backup_root / f"before_github_download_{stamp}_{uuid.uuid4().hex[:8]}"
@@ -223,10 +226,15 @@ class GitHubSync:
         # Record-ID -> [(remote records root, remote attachments root), ...].
         # Preserve priority: the new INO path is checked before the legacy path.
         locations: dict[str, list[tuple[str, str]]] = {}
-        for record_root, attach_root in (
+        roots = [
             (REMOTE_RECORDS, REMOTE_ATTACHMENTS),
             (LEGACY_REMOTE_RECORDS, LEGACY_REMOTE_ATTACHMENTS),
-        ):
+        ]
+        import project_store
+        if project_store.active_id():
+            root = f'data/ino/projects/{project_store.active_id()}'
+            roots.insert(0, (root + '/records', root + '/attachments'))
+        for record_root, attach_root in roots:
             listing = self._api("GET", self._contents_url(record_root, ref=True), allow_404=True)
             if listing is None:
                 continue
@@ -247,7 +255,7 @@ class GitHubSync:
         if not locations:
             return {"added": 0, "skipped": 0, "conflicts": 0, "remote": 0}
         local = {r["id"]: r for r in records.load_records()}
-        added = skipped = conflicts = skipped_deleted = 0
+        added = skipped = conflicts = skipped_deleted = skipped_project = 0
         local_deleted = deleted_ids()
         backup = None
         for rid in sorted(locations):
@@ -278,6 +286,12 @@ class GitHubSync:
                 not isinstance(remote_records[0], dict) or remote_records[0].get("id") != rid):
                 raise SyncError(f"GitHubの実験記録 {rid[:12]} の形式が一致しません。")
             rec = remote_records[0]
+            if obj.get('storage') is not None:
+                raise SyncError('共有フォルダーのZIPを使う記録です。ホームの自動共有で取得し、ZIP一覧から確認・復元してください。')
+            import project_store
+            if not project_store.record_matches(rec):
+                skipped_project += 1
+                continue
             if rid in local:
                 if rec == local[rid]:
                     skipped += 1
@@ -316,4 +330,5 @@ class GitHubSync:
                     local[rid] = rec
         return {"added": added, "skipped": skipped, "conflicts": conflicts,
                 "remote": len(locations), "skipped_deleted": skipped_deleted,
+                "skipped_project": skipped_project,
                 "backup": str(backup) if backup else None}

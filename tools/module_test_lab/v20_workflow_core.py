@@ -13,6 +13,8 @@ from typing import Any
 from v15_sensor_core import read_sensor_csv
 
 SCHEMA = 'cansat-module-lab-workflow-v20-1'
+CONTEXT_SCHEMA = 'cansat-module-lab-workflow-v20-2'
+CONTEXT_LIMITS = {'name': 120, 'tester': 4000, 'hardware': 4000, 'code_version': 4000}
 KINDS = ('サンプル', '実測', '仮想')
 MAX_DOCUMENT_BYTES = 128 * 1024
 MAX_MEMO_CHARS = 3000
@@ -48,8 +50,20 @@ def _path(value: Any) -> str:
     return value.strip()
 
 
+def validate_context(value: Any) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError('共通実験情報が不正です。')
+    result = {}
+    for key, limit in CONTEXT_LIMITS.items():
+        text = value.get(key, '')
+        if not isinstance(text, str) or len(text) > limit or '\x00' in text:
+            raise ValueError(f'共通実験情報 {key} は{limit}文字以内で入力してください。')
+        result[key] = text
+    return result
+
+
 def make_session(measured: CsvInfo | None, reference: CsvInfo | None,
-                 *, kind: str = 'サンプル', memo: str = '') -> dict:
+                 *, kind: str = 'サンプル', memo: str = '', context: dict | None = None) -> dict:
     if kind not in KINDS:
         raise ValueError('ログの種別が不正です。')
     if not isinstance(memo, str) or len(memo) > MAX_MEMO_CHARS:
@@ -57,15 +71,18 @@ def make_session(measured: CsvInfo | None, reference: CsvInfo | None,
     def entry(info):
         return None if info is None else {'path': info.path, 'sha256': info.sha256,
                                           'rows': info.rows, 'signals': info.signals}
-    return {
+    result = {
         'schema': SCHEMA, 'classification': kind, 'measured': entry(measured),
         'reference': entry(reference), 'memo': memo,
         'meaning': 'workflow_bookmark_not_hardware_validation',
     }
+    if context is not None:
+        result.update(schema=CONTEXT_SCHEMA, context=validate_context(context))
+    return result
 
 
 def validate_session(value: Any) -> dict:
-    if not isinstance(value, dict) or value.get('schema') != SCHEMA:
+    if not isinstance(value, dict) or value.get('schema') not in (SCHEMA, CONTEXT_SCHEMA):
         raise ValueError('v20作業ファイルではありません。')
     if value.get('meaning') != 'workflow_bookmark_not_hardware_validation':
         raise ValueError('作業ファイルの種別が不正です。')
@@ -93,9 +110,18 @@ def validate_session(value: Any) -> dict:
         if type(rows) is not int or type(signals) is not int or not (0 < rows <= 1_000_000) or not (0 < signals <= 10000):
             raise ValueError(f'{field} の行・信号数が不正です。')
         verified[field] = {'path': path, 'sha256': digest, 'rows': rows, 'signals': signals}
-    return {'schema': SCHEMA, 'classification': kind, 'memo': memo,
+    result = {'schema': value['schema'], 'classification': kind, 'memo': memo,
             'measured': verified['measured'], 'reference': verified['reference'],
             'meaning': 'workflow_bookmark_not_hardware_validation'}
+    if value['schema'] == CONTEXT_SCHEMA:
+        result['context'] = validate_context(value.get('context'))
+    if "project_id" in value:
+        import re
+        project_id = value["project_id"]
+        if not isinstance(project_id, str) or (project_id != "legacy" and re.fullmatch(r"[0-9a-f]{32}", project_id) is None):
+            raise ValueError("作業JSONのプロジェクトIDが不正です。")
+        result["project_id"] = project_id
+    return result
 
 
 def save_session(value: dict, destination: str | Path) -> None:
