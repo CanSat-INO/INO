@@ -14,7 +14,9 @@ from navigation_feature_groups import (
 
 
 def test_all_registered_titles_classified():
-    assert len(TITLE_GROUPS) == 27
+    assert len(TITLE_GROUPS) == 30
+    for title in ("Gazebo カメラ試験", "自律走行・降下・SIL", "竹崎フィールド"):
+        assert feature_group_for(title) == "mission"
     assert "other" not in TITLE_GROUPS.values()
 
 

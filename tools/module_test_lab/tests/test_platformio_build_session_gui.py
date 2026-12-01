@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -110,3 +111,6 @@ def test_gui_build_starts_in_separate_session():
         tab.stop_platformio_build()
         tab.close()
         app.processEvents()
+
+
+pytestmark = pytest.mark.usefixtures("platformio_gui_sandbox")

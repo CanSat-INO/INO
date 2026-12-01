@@ -33,6 +33,8 @@ from time import sleep
 from PySide6.QtCore import QTimer
 
 
+REGULUS_REFERENCE = Path(__file__).resolve().parents[2] / "reference/regulus"
+
 class PlatformIOProjectTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -71,10 +73,7 @@ class PlatformIOProjectTab(QWidget):
         row = QHBoxLayout()
         self.path_edit = QLineEdit()
 
-        default = (
-            Path.home() / "INO-module-lab"
-            / "reference" / "regulus"
-        )
+        default = REGULUS_REFERENCE
         if (default / "platformio.ini").is_file():
             self.path_edit.setText(str(default))
 
@@ -372,10 +371,7 @@ class PlatformIOProjectTab(QWidget):
                 f"静的判定: {profile['support']}"
             )
 
-        known_project = (
-            Path.home() / "INO-module-lab"
-            / "reference" / "regulus"
-        ).resolve()
+        known_project = REGULUS_REFERENCE.resolve()
         selected_project = Path(
             self.path_edit.text().strip() or "."
         ).expanduser().resolve()

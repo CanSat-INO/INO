@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import platformio_project_tab as gui
@@ -186,3 +187,6 @@ time.sleep(10)
 
     finally:
         cleanup(tab, app)
+
+
+pytestmark = pytest.mark.usefixtures("platformio_gui_sandbox")

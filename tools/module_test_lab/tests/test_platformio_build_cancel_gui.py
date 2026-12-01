@@ -172,3 +172,6 @@ def test_failed_build_remains_failed(tab, app):
             tab.build_status.text()
         )
         assert not tab.cancel_build_button.isEnabled()
+
+
+pytestmark = pytest.mark.usefixtures("platformio_gui_sandbox")

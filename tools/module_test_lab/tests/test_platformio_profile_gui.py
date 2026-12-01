@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from platformio_project_tab import PlatformIOProjectTab
+from platformio_project_tab import PlatformIOProjectTab, REGULUS_REFERENCE
 
 
 @pytest.fixture(scope="module")
@@ -17,17 +17,13 @@ def qapp():
 
 
 def reference_project():
-    return (
-        Path.home()
-        / "INO-module-lab/reference/regulus"
-    )
+    return REGULUS_REFERENCE
 
 
 def test_regulus_environment_selection(qapp):
     project = reference_project()
 
-    if not (project / "platformio.ini").is_file():
-        pytest.skip("REGULUS参考実装が見つかりません")
+    assert (project / "platformio.ini").is_file()
 
     tab = PlatformIOProjectTab()
 

@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import platformio_project_tab as gui
@@ -140,3 +141,6 @@ def test_capture_timeout_blocks_new_build():
         tab.stop_platformio_build()
         tab.close()
         app.processEvents()
+
+
+pytestmark = pytest.mark.usefixtures("platformio_gui_sandbox")

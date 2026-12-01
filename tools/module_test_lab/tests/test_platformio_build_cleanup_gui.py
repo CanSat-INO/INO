@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -170,3 +171,6 @@ def test_app_exit_cleans_remaining_children():
     finally:
         if tab is not None:
             cleanup(tab, identity, app)
+
+
+pytestmark = pytest.mark.usefixtures("platformio_gui_sandbox")
