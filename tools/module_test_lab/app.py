@@ -615,11 +615,6 @@ class TestLab(QMainWindow):
         if self._sync_worker is not None:
             QMessageBox.warning(self, '同期中', 'GitHub同期が終わってから削除してください。')
             return
-        try:
-            from project_settings import current_destination
-            repository,branch=current_destination()
-        except (ValueError,OSError) as exc:
-            QMessageBox.warning(self,'共有先を指定してください',str(exc));return
         ids = list(dict.fromkeys(record_ids if record_ids is not None else self.selected_ids()))
         if not ids:
             QMessageBox.information(self, '記録未選択', '削除する実験の行を選択してください。複数選択できます。')
