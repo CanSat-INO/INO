@@ -15,14 +15,15 @@ class Trials(unittest.TestCase):
             with self.subTest(name=name):
                 cfg = scenario(name)
                 profile, model, flight = prepare(cfg, 27)
-                rows = [row for row, _ in tick_rows(cfg, 27, flight, profile, model)]
-                self.assertEqual(flight.released_at, None if name == "no-release" else 2.)
+                truth = []
+                rows = [row for row, _ in tick_rows(cfg, 27, flight, profile, model, truth)]
+                self.assertEqual(flight.released_at, cfg["release"]["time_s"])
                 if name in ("no-release", "no-contact"):
                     self.assertIsNone(flight.contact_at)
                 else:
                     self.assertGreater(flight.rest_at, flight.contact_at)
                 if name == "sensor-faults":
-                    self.assertTrue(any(not row["gnss_valid"] and row["time_ns"] == 6_000_000_000
+                    self.assertTrue(any(not row["gnss_valid"] and row["time_ns"] == 23_000_000_000
                                         for row in rows))
                     self.assertTrue(any(row["imu_received_ns"] > row["imu_stamp_ns"]
                                         for row in rows if row["imu_valid"]))
@@ -30,14 +31,26 @@ class Trials(unittest.TestCase):
                     if name == "crane":
                         self.assertAlmostEqual(rows[0]["imu_fz_mps2"], 9.81)
                         # Vertical motion is approximately free fall immediately after release.
-                        self.assertLess(abs(rows[102]["imu_fz_mps2"]), 1.)
+                        self.assertLess(abs(rows[1002]["imu_fz_mps2"]), 1.)
                         self.assertAlmostEqual(rows[-1]["imu_fz_mps2"], 9.81)
+                if name == "crane":
+                    self.assertEqual([truth[i]["phase"] for i in (0, 100, 950, 1002, -1)],
+                                     ["ground_wait", "ascent", "aloft_wait", "descent_stowed", "rest"])
+                elif name == "ascent-stop":
+                    self.assertLess(truth[298]["vertical_accel_mps2"], -10)
+                    self.assertEqual(truth[350]["phase"], "ascent_pause")
+                    self.assertAlmostEqual(truth[350]["altitude_m"], 12.)
+                    self.assertEqual(truth[350]["vertical_mps"], 0.)
+                elif name == "long-wait":
+                    self.assertEqual(truth[2300]["phase"], "aloft_wait")
+                elif name == "soft-landing":
+                    self.assertLess(max(row["imu_fz_mps2"] for row in rows), 70.)
                 if name == "sway":
-                    self.assertNotEqual(rows[0]["imu_fx_mps2"], rows[25]["imu_fx_mps2"])
+                    self.assertNotEqual(rows[0]["imu_fx_mps2"], rows[100]["imu_fx_mps2"])
                 elif name == "opening":
                     self.assertEqual(model["descent"]["parachute"]["opening_s"], .08)
                 elif name == "low":
-                    self.assertEqual(rows[0]["gnss_altitude_m"], 12.)
+                    self.assertEqual(truth[950]["altitude_m"], 12.)
                 elif name == "wind":
                     self.assertGreater(flight.position[0], 1.)
                 elif name == "ring":
@@ -90,6 +103,7 @@ public:
 };
 """, encoding="utf-8")
             cfg = scenario("crane")
+            cfg["release"].pop("lifts")
             cfg["duration_s"] = .06
             cfg["release"]["time_s"] = None
             channel = {"delay_s": .02, "max_age_s": .025, "blackouts": [[.001, 1.]]}
@@ -138,6 +152,66 @@ public:
                     exported = list(csv.DictReader(stream))
                 self.assertEqual(len(exported), a["ticks"])
                 self.assertNotIn("contact_s", exported[0])
+
+    def test_batch_reuses_worker_and_starts_fresh_processes(self):
+        cli = Path(__file__).with_name("run.py")
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            header = folder / "logger.hpp"
+            header.write_text("""
+#define MainScaffold UnusedMainTemplate
+#include "MainScaffold.h"
+#undef MainScaffold
+class MainScaffold {
+public:
+    MainOutputs update(const MainInputs&, float) {
+        if (++ticks == 1) {
+            std::cout << "ordinary stdout" << std::endl;
+            std::cerr << "ordinary stderr" << std::endl;
+        }
+        MainOutputs output{};
+        output.state = ticks == 1 ? ino::MissionState::Descent : ino::MissionState::Standby;
+        return output;
+    }
+private:
+    unsigned ticks{};
+};
+""", encoding="utf-8")
+            worker = folder / "worker"
+            subprocess.run([sys.executable, str(cli), "--controller", str(header), "--save-worker",
+                            str(worker), "--out", str(folder / "single")], check=True, timeout=30)
+            header.unlink()
+            batch = folder / "batch"
+            subprocess.run([sys.executable, str(cli), "--worker", str(worker), "--scenario", "crane",
+                            "--scenario", "no-release", "--seed", "27", "--seed", "33", "--out", str(batch)],
+                           check=True, timeout=30)
+            summary = json.loads((batch / "summary.json").read_text())
+            single = json.loads((folder / "single/result.json").read_text())
+            self.assertEqual(len(summary["trials"]), 4)
+            self.assertEqual(summary["trials"][0]["trace_sha256"], single["trace_sha256"])
+            metrics = summary["evaluation"]["descent_detected"]
+            self.assertEqual(metrics["truth_present_trials"], 2)
+            self.assertEqual(metrics["early_trials"], 2)
+            self.assertEqual(metrics["false_positive_trial_rate"], 1.)
+            self.assertEqual(metrics["detection_rate"], 0.)
+            for entry in summary["trials"]:
+                trial = batch / entry["directory"]
+                self.assertEqual((trial / "controller.stdout.log").read_text(), "ordinary stdout\n")
+                self.assertEqual((trial / "controller.stderr.log").read_text(), "ordinary stderr\n")
+
+    def test_nominal_reference_mission_with_plot(self):
+        cli = Path(__file__).with_name("run.py")
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "mission"
+            subprocess.run([sys.executable, str(cli), "--controller", "reference-mission",
+                            "--plot", "--out", str(out)], check=True, timeout=30)
+            result = json.loads((out / "result.json").read_text())
+            self.assertEqual(result["controller"]["kind"], "reference_mission")
+            for event in result["evaluation"].values():
+                self.assertFalse(event["early_s"])
+                self.assertIsNotNone(event["delay_s"])
+            self.assertFalse(result["requests"])
+            self.assertTrue((out / "timeseries.png").read_bytes().startswith(b"\x89PNG"))
 
 
 if __name__ == "__main__":

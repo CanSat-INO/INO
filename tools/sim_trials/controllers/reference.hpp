@@ -1,27 +1,53 @@
 #pragma once
 
-// Test double only. Its sample index script verifies evaluation plumbing.
+// Illustrates sensor-only operation in the nominal numerical scenario.
 #define MainScaffold UnusedMainTemplate
 #include "MainScaffold.h"
 #undef MainScaffold
 
+#include <cmath>
+
 class MainScaffold {
 public:
-    MainOutputs update(const MainInputs& input, float) {
-        if (input.virtual_release_confirmed || input.virtual_landing_confirmed ||
-            input.virtual_deployment_confirmed) throw 1;
-        MainOutputs out{};
-        out.diagnostic = ino::Error::None;
-        ++ticks_;
-        out.state = ticks_ < 61 ? ino::MissionState::Standby :
-                    ticks_ < 121 ? ino::MissionState::Descent :
-                    ticks_ < 161 ? ino::MissionState::LandingCheck : ino::MissionState::Separation;
-        if (ticks_ == 161) {
-            out.deploy = ino::DeployRequest{};
-            out.drive.enable = true;
+    MainOutputs update(const MainInputs& input, float dt) {
+        const auto& imu = input.sensors.imu;
+        const auto& fz = imu.accel_mps2[2];
+        if (imu.meta.valid && fz) {
+            switch (state_) {
+            case ino::MissionState::Standby:
+                elapsed_ = std::abs(*fz) < 2.0 ? elapsed_ + dt : 0.0;
+                if (elapsed_ >= 0.12) {
+                    state_ = ino::MissionState::Descent;
+                    elapsed_ = 0.0;
+                }
+                break;
+            case ino::MissionState::Descent:
+                elapsed_ += dt;
+                if (elapsed_ >= 1.5 && *fz > 30.0) {
+                    state_ = ino::MissionState::LandingCheck;
+                    stable_ = 0.0;
+                }
+                break;
+            case ino::MissionState::LandingCheck:
+                stable_ = std::abs(*fz - 9.81) < 1.0 ? stable_ + dt : 0.0;
+                if (stable_ >= 1.0) state_ = ino::MissionState::Separation;
+                break;
+            default:
+                break;
+            }
+        } else if (state_ == ino::MissionState::Standby) {
+            elapsed_ = 0.0;
+        } else if (state_ == ino::MissionState::LandingCheck) {
+            stable_ = 0.0;
         }
+        MainOutputs out{};
+        out.state = state_;
+        out.diagnostic = ino::Error::None;
         return out;
     }
+
 private:
-    unsigned ticks_{};
+    ino::MissionState state_{ino::MissionState::Standby};
+    double elapsed_{};
+    double stable_{};
 };
