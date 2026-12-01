@@ -75,3 +75,43 @@ def test_failed_bundle_preserves_ledger_and_attachments(tmp_path, monkeypatch, f
         assert (target / "data.csv").read_bytes() == b"orphan"
     else:
         assert not target.exists()
+
+
+@pytest.mark.parametrize("condition", ["roundtrip", "aggregate", "members", "manifest", "missing", "hash", "size", "duplicate"])
+def test_export_and_import_use_same_limits(tmp_path, monkeypatch, condition):
+    monkeypatch.delenv(project_store.PROJECT_ENV, raising=False)
+    monkeypatch.setattr(records, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(records, "RECORDS_FILE", records.DATA_DIR / "records.json")
+    monkeypatch.setattr(records, "ATTACHMENTS_DIR", records.DATA_DIR / "attachments")
+    source = tmp_path / "input.csv"
+    source.write_bytes(b"test")
+    record = records.add_record(records.new_record(scenario="synthetic"), [source])
+    attachment = records.ATTACHMENTS_DIR / record["id"] / source.name
+    destination = tmp_path / "export.zip"
+    if condition == "roundtrip":
+        assert records.export_bundle([record["id"]], destination) == 1
+        records.save_records([])
+        attachment.unlink()
+        assert records.import_bundle(destination)["added"] == 1
+        assert records.load_records() == [record]
+        assert attachment.read_bytes() == b"test"
+        return
+    destination.write_bytes(b"preserve existing destination")
+    if condition == "aggregate":
+        monkeypatch.setattr(records, "MAX_BUNDLE_BYTES", 32)
+    elif condition == "members":
+        monkeypatch.setattr(records, "MAX_BUNDLE_MEMBERS", 1)
+    elif condition == "manifest":
+        monkeypatch.setattr(records, "MAX_MANIFEST_BYTES", 20)
+    elif condition == "missing":
+        attachment.unlink()
+    elif condition == "hash":
+        attachment.write_bytes(b"else")
+    elif condition == "size":
+        attachment.write_bytes(b"extra bytes")
+    elif condition == "duplicate":
+        record["attachments"].append({**record["attachments"][0], "name": source.name.upper()})
+        records.save_records([record])
+    with pytest.raises(ValueError):
+        records.export_bundle([record["id"]], destination)
+    assert destination.read_bytes() == b"preserve existing destination"

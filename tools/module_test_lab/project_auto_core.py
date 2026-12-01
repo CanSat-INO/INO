@@ -224,7 +224,7 @@ class ProjectAPI(GitHubSync):
             new[pid]=(entry.get('sha'),doc);result.append(doc)
         return {'projects':result,'cache':new,'private':private}
 
-    def cycle(self,doc,local,attachment_root,deleted,cache=None,shared_root="", *, upload=True, download=True):
+    def cycle(self,doc,local,attachment_root,deleted,cache=None,shared_root="", *, upload=True, download=True, compare_existing=False):
         project_id=project_share.validate(doc)['id']
         if any(not isinstance(r,dict) or not isinstance(r.get('id'),str) for r in local):
             raise SyncError('ローカル台帳のIDを確認してください。')
@@ -287,6 +287,13 @@ class ProjectAPI(GitHubSync):
                 self._put_new_file(f'{root}/attachments/{rid}/{name}',raw,f'projects: attach {rid[:8]}')
             self._put_new_file(f'{root}/records/{rid}.json',payload(rec,storage),f'projects: record {rid[:8]}')
             confirmed[rid]=fingerprint;sent+=1
+        if download and compare_existing:
+            for rid in sorted(local.keys() & listing.keys()):
+                remote, _ = self.read_envelope(root, rid)
+                if digest(local[rid]) == digest(remote):
+                    confirmed[rid] = digest(remote)
+                else:
+                    conflicts.add(rid)
         for rid,entry in sorted(listing.items()) if download else ():
             if rid in local or rid in deleted:continue
             if len(received)>=BATCH:break
@@ -303,7 +310,7 @@ class ProjectAPI(GitHubSync):
             received.append((rec,content,storage))
             cache[rid]=(entry.get('sha'),digest(rec))
         return {'cache':cache,'confirmed':confirmed,'sent':sent,'conflicts':sorted(conflicts),
-                'blocked':blocked,'remote':len(listing),'received':received,'metadata_differs':metadata_differs,'transports':transports}
+                'blocked':blocked,'remote':len(listing),'remote_ids':set(listing),'received':received,'metadata_differs':metadata_differs,'transports':transports}
 
     def read_record(self,root,rid):
         return self.read_envelope(root,rid)[0]

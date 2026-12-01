@@ -269,25 +269,29 @@ class GitHubSync:
             return self._download_legacy()
         project = core.document(store.read_project(store.active_id()))
         api = self._project_api()
-        added = conflicts = 0
+        added = 0
+        checked = None
         while True:
             local = records.load_records()
             result = api.cycle(project, local, records.ATTACHMENTS_DIR,
-                               deleted_ids(), upload=False)
+                               deleted_ids(), upload=False, compare_existing=checked is None)
+            if checked is None:
+                checked = {rid: "skipped" for rid in result["confirmed"]}
+                checked.update({rid: "conflicts" for rid in result["conflicts"]})
             if not result["received"]:
                 break
             merged = core.receive(result["received"])
             added += merged["added"]
-            conflicts += len(merged["conflicts"])
+            checked.update({rid: "conflicts" for rid in merged["conflicts"]})
+            for record, *_ in result["received"]:
+                checked.setdefault(record["id"], "added")
             if not merged["added"]:
                 break
-        legacy = self._download_legacy()
+        legacy = self._download_legacy(checked, result["remote_ids"])
         legacy["added"] += added
-        legacy["conflicts"] += conflicts
-        legacy["remote"] += result["remote"]
         return legacy
 
-    def _download_legacy(self) -> dict:
+    def _download_legacy(self, checked=None, project_remote_ids=()) -> dict:
         """Read both INO and legacy GitHub locations, merging without overwrites.
 
         New data/ino records take precedence when the same manifest exists in both.
@@ -320,7 +324,7 @@ class GitHubSync:
                 rid = filename[:-5]
                 locations.setdefault(rid, []).append((record_root, attach_root))
 
-        if not locations:
+        if not locations and checked is None:
             return {"added": 0, "skipped": 0, "conflicts": 0, "remote": 0}
         local = {r["id"]: r for r in records.load_records()}
         added = skipped = conflicts = skipped_deleted = skipped_project = 0
@@ -361,7 +365,13 @@ class GitHubSync:
             if obj.get('storage') is not None:
                 raise SyncError('旧パス上に共有フォルダーのZIPを含む記録があります。共有先を確認してください。')
             if rid in local:
-                if rec == local[rid]:
+                same = rec == local[rid]
+                if checked is not None:
+                    if same:
+                        checked.setdefault(rid, "skipped")
+                    else:
+                        checked[rid] = "conflicts"
+                elif same:
                     skipped += 1
                 else:
                     conflicts += 1
@@ -396,7 +406,10 @@ class GitHubSync:
                 conflicts += result["conflicts"]
                 if result["added"]:
                     local[rid] = rec
+        if checked is not None:
+            skipped += sum(outcome == "skipped" for outcome in checked.values())
+            conflicts += sum(outcome == "conflicts" for outcome in checked.values())
         return {"added": added, "skipped": skipped, "conflicts": conflicts,
-                "remote": len(locations), "skipped_deleted": skipped_deleted,
+                "remote": len(locations.keys() | set(project_remote_ids)), "skipped_deleted": skipped_deleted,
                 "skipped_project": skipped_project,
                 "backup": str(backup) if backup else None}

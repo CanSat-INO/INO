@@ -119,6 +119,23 @@ class ProjectAutoTests(unittest.TestCase):
                 sync.upload([rec['id']])
             self.assertEqual(self.server.files, writes)
 
+    def test_manual_download_reports_same_and_conflicting_ids_once(self):
+        from github_sync import GitHubSync, REMOTE_RECORDS
+        same = self.record('same', attach=False)
+        different = self.record('different', attach=False)
+        self.cycle()
+        self.server.files[f"{REMOTE_RECORDS}/{same['id']}.json"] = core.payload(same)
+        records.save_records([same, {**different, 'notes': 'locally edited'}])
+        before = records.load_records()
+        sync = GitHubSync('club/data')
+        with patch.object(sync, '_api', side_effect=self.api._api), \
+             patch.object(sync, '_project_api', return_value=self.api), \
+             patch.object(store, 'read_project', return_value=self.project):
+            outcome = sync.download()
+        self.assertEqual({key: outcome[key] for key in ('remote', 'added', 'skipped', 'conflicts')},
+                         {'remote': 2, 'added': 0, 'skipped': 1, 'conflicts': 1})
+        self.assertEqual(records.load_records(), before)
+
     def test_same_record_conflict_never_overwrites_either_pc(self):
         rec=self.record();self.cycle()
         remote_before=dict(self.server.files)

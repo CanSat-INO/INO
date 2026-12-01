@@ -26,6 +26,9 @@ MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_BUNDLE_BYTES = 128 * 1024 * 1024
 MAX_BUNDLE_MEMBERS = 20_001
 MAX_ARCHIVE_BYTES = MAX_BUNDLE_BYTES + 8 * 1024 * 1024
+MAX_MANIFEST_BYTES = 2_000_000
+MAX_BUNDLE_RECORDS = 1000
+MAX_RECORD_ATTACHMENTS = 20
 _mutex = threading.RLock()
 _transaction_state = threading.local()
 
@@ -164,22 +167,92 @@ def store_trace(record: dict, trace: list[dict]):
         "sha256": hashlib.sha256(dest.read_bytes()).hexdigest(), "bytes": dest.stat().st_size})
 
 
+def _check_bundle_limits(count, total):
+    if count > MAX_BUNDLE_MEMBERS or total > MAX_BUNDLE_BYTES:
+        raise ValueError("実験ZIPの展開後容量またはファイル数が上限を超えています。")
+
+
+def _bundle_entries(entries):
+    if not isinstance(entries, list) or len(entries) > MAX_BUNDLE_RECORDS:
+        raise ValueError("Too many records")
+    seen_ids = set()
+    for entry in entries:
+        record = project_store.validate_record_project(entry, allow_unclassified=True)
+        rid = record.get("id")
+        if not isinstance(rid, str) or not project_store.ID_RE.fullmatch(rid) or rid in seen_ids:
+            raise ValueError("Invalid or duplicate record ID")
+        seen_ids.add(rid)
+        items = record.get("attachments", [])
+        if not isinstance(items, list) or len(items) > MAX_RECORD_ATTACHMENTS:
+            raise ValueError("Too many attachments")
+        names = set()
+        for item in items:
+            name = item.get("name") if isinstance(item, dict) else None
+            if (not isinstance(name, str) or name in ("", ".", "..") or
+                    Path(name).name != name or "/" in name or chr(92) in name or
+                    name.casefold() in names):
+                raise ValueError("Invalid or duplicate attachment filename")
+            names.add(name.casefold())
+        yield record, items
+
+
+def _check_attachment_size(item, size):
+    expected = item.get("bytes", size)
+    if (size > MAX_ATTACHMENT_BYTES or type(expected) is not int or expected != size):
+        raise ValueError("Attachment too large or size mismatch")
+
+
+def _copy_verified_attachment(incoming, output, item, expected_size):
+    digest = hashlib.sha256()
+    size = 0
+    for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
+        size += len(chunk)
+        if size > expected_size:
+            raise ValueError("Attachment size changed")
+        digest.update(chunk)
+        output.write(chunk)
+    if size != expected_size or digest.hexdigest() != item.get("sha256"):
+        raise ValueError("Attachment checksum or size mismatch")
+
+
 @locked
 def export_bundle(record_ids: list[str], destination: Path) -> int:
-    records = [r for r in load_records() if r["id"] in set(record_ids)]
-    if not records:
+    ids = set(record_ids)
+    selected = [r for r in load_records() if r["id"] in ids]
+    if not selected:
         raise ValueError("No records selected")
+    entries = list(_bundle_entries(selected))
+    payload = json.dumps({"format": FORMAT, "version": FORMAT_VERSION, "records": selected},
+                         ensure_ascii=False, indent=2).encode("utf-8")
+    if len(payload) > MAX_MANIFEST_BYTES:
+        raise ValueError("実験ZIPの台帳が大きすぎます。")
+    sources = []
+    total = len(payload)
+    for record, items in entries:
+        for item in items:
+            name = item["name"]
+            rid = record["id"]
+            source = project_store._safe_chain(ATTACHMENTS_DIR / rid / name)
+            if not source.is_file():
+                raise ValueError(f"Missing attachment: {name}")
+            size = source.stat().st_size
+            _check_attachment_size(item, size)
+            sources.append((source, f"attachments/{rid}/{name}", item, size))
+            total += size
+    _check_bundle_limits(1 + len(sources), total)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("records.json", json.dumps({"format": FORMAT,
-                    "version": FORMAT_VERSION, "records": records}, ensure_ascii=False, indent=2))
-        for r in records:
-            for a in r.get("attachments", []):
-                src = ATTACHMENTS_DIR / r["id"] / a["name"]
-                if src.is_file():
-                    z.write(src, f"attachments/{r['id']}/{a['name']}")
-    return len(records)
+    with tempfile.TemporaryDirectory(prefix=".export-", dir=destination.parent) as scratch:
+        staged_zip = Path(scratch) / "bundle.zip"
+        with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("records.json", payload)
+            for source, member, item, size in sources:
+                with source.open("rb") as incoming, archive.open(member, "w") as output:
+                    _copy_verified_attachment(incoming, output, item, size)
+        if staged_zip.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise ValueError("実験ZIPのファイル容量が上限を超えています。")
+        os.replace(staged_zip, destination)
+    return len(selected)
 
 
 @locked
@@ -194,39 +267,23 @@ def import_bundle(bundle_path: Path) -> dict:
             prefix=".bundle-", dir=ATTACHMENTS_DIR) as scratch:
         infos = archive.infolist()
         members = {info.filename: info for info in infos}
-        if (len(infos) != len(members) or len(infos) > MAX_BUNDLE_MEMBERS or
-                sum(info.file_size for info in infos) > MAX_BUNDLE_BYTES):
-            raise ValueError("実験ZIPの容量・ファイル数または重複名が不正です。")
-        if "records.json" not in members or members["records.json"].file_size > 2_000_000:
+        _check_bundle_limits(len(infos), sum(info.file_size for info in infos))
+        if len(infos) != len(members):
+            raise ValueError("Duplicate ZIP member")
+        if "records.json" not in members or members["records.json"].file_size > MAX_MANIFEST_BYTES:
             raise ValueError("Invalid experiment ZIP (records.json missing or too large)")
         obj = json.loads(archive.read("records.json"))
         if not isinstance(obj, dict) or obj.get("format") != FORMAT or obj.get("version") != FORMAT_VERSION:
             raise ValueError("Unsupported ZIP record format")
-        entries = obj.get("records", [])
-        if not isinstance(entries, list) or len(entries) > 1000:
-            raise ValueError("Too many records")
-        seen_ids = set()
-        for entry in entries:
-            record = project_store.validate_record_project(entry, allow_unclassified=True)
-            rid = record.get("id")
-            if not isinstance(rid, str) or not project_store.ID_RE.fullmatch(rid) or rid in seen_ids:
-                raise ValueError("Invalid or duplicate record ID")
-            seen_ids.add(rid)
-            items = record.get("attachments", [])
-            if not isinstance(items, list) or len(items) > 20:
-                raise ValueError("Too many attachments")
-            names = set()
+        for record, items in _bundle_entries(obj.get("records", [])):
+            rid = record["id"]
             attachments = []
             for item in items:
-                name = item.get("name") if isinstance(item, dict) else None
-                if (not isinstance(name, str) or name in ("", ".", "..") or
-                        Path(name).name != name or "/" in name or chr(92) in name or
-                        name.casefold() in names):
-                    raise ValueError("Invalid or duplicate attachment filename")
-                names.add(name.casefold())
+                name = item["name"]
                 info = members.get(f"attachments/{rid}/{name}")
-                if info is None or info.is_dir() or info.file_size > MAX_ATTACHMENT_BYTES:
-                    raise ValueError("Missing or oversized attachment")
+                if info is None or info.is_dir():
+                    raise ValueError(f"Missing attachment: {name}")
+                _check_attachment_size(item, info.file_size)
                 attachments.append((name, item, info))
             if rid in known:
                 if known[rid] == record:
@@ -240,18 +297,8 @@ def import_bundle(bundle_path: Path) -> dict:
             stage = Path(scratch) / rid
             stage.mkdir()
             for name, item, info in attachments:
-                digest = hashlib.sha256()
-                size = 0
                 with archive.open(info) as incoming, (stage / name).open("xb") as output:
-                    for chunk in iter(lambda: incoming.read(1024 * 1024), b""):
-                        size += len(chunk)
-                        if size > info.file_size or size > MAX_ATTACHMENT_BYTES:
-                            raise ValueError("Attachment too large")
-                        digest.update(chunk)
-                        output.write(chunk)
-                if (size != info.file_size or item.get("bytes", size) != size or
-                        digest.hexdigest() != item.get("sha256")):
-                    raise ValueError("Attachment checksum or size mismatch")
+                    _copy_verified_attachment(incoming, output, item, info.file_size)
             staged.append((record, stage, target))
         created_dirs = []
         created_files = []
