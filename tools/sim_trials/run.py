@@ -157,7 +157,9 @@ def tick_rows(cfg, seed, flight, profile, model_config):
             if name == "barometer":
                 valid = valid and values[0] > 0
             wire.extend((int(present), int(valid), stamp, received, serial, *values))
-            row.update({f"{name}_valid": bool(valid), f"{name}_stamp_ns": stamp if present else None,
+            state = ("missing" if not present else "stale" if not sample["valid"]
+                     else "invalid" if not valid else "valid")
+            row.update({f"{name}_sample_state": state, f"{name}_valid": bool(valid), f"{name}_stamp_ns": stamp if present else None,
                         f"{name}_received_ns": received if present else None, f"{name}_seq": serial,
                         f"{name}_saturated": saturated})
             units = {"imu": ("fx_mps2", "fy_mps2", "fz_mps2", "gx_radps", "gy_radps", "gz_radps"),
@@ -165,6 +167,8 @@ def tick_rows(cfg, seed, flight, profile, model_config):
                      "barometer": ("pressure_pa",)}
             for key, value in zip(units[name], values):
                 row[f"{name}_{key}"] = float(value) if present else None
+                # IMU components are optional; GNSS/barometer are plain fields.
+                row[f"sdk_{name}_{key}"] = None if name == "imu" and not valid else float(value)
         yield row, " ".join(map(str, wire))
 
 
