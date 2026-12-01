@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from math import ceil
 from pathlib import Path
+from project_store import export_path
 
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath
@@ -277,7 +278,7 @@ class ExperimentCompareV19Tab(QWidget):
     def export_result(self, kind):
         if self.result is None:
             return
-        suggested = str(Path.home() / f'cansat_v19_comparison.{kind}')
+        suggested = export_path(f'cansat_v19_comparison.{kind}')
         path, _ = QFileDialog.getSaveFileName(self, '比較結果の保存', suggested,
                                               'CSV (*.csv)' if kind == 'csv' else 'JSON (*.json)')
         if not path:

@@ -6,7 +6,7 @@ Japanese input-method preedit from triggering a full menu rebuild every stroke.
 from __future__ import annotations
 import re
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal, QSize
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -14,12 +14,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 from gui_theme_v13 import CATEGORIES, category_for
+from navigation_feature_groups import (FEATURE_GROUPS, feature_group_for, feature_group_presentation)
 from navigation_search_v13_5 import matches_search
 
 
 # Accessible icons use text glyphs as decoration only; their names remain visible.
 ITEM_ICONS = {
-    '自律走行・降下・SIL': '⬡',
     '着地検知シミュレーション': '◎',
     '実験記録・チーム共有': '▣',
     '結果ダッシュボード': '▥',
@@ -85,11 +85,11 @@ class NavigationTile(QFrame):
         self.setAccessibleName(f'{category_title}：{title}')
         self.setToolTip(self._title)
         self.setStyleSheet(f'''
-            QFrame {{ background: #FFFFFF; border: 1px solid #DCE6F1;
+            QFrame {{ background: #183149; border: 1px solid #DCE6F1;
                       border-left: 5px solid {accent}; border-radius: 10px; }}
-            QFrame:hover {{ background: #F5F9FF; border-color: #93B8ED;
+            QFrame:hover {{ background: #24435F; border-color: #93B8ED;
                            border-left: 5px solid {accent}; }}
-            QFrame:focus {{ background: #F2F7FF; border: 2px solid #2A72DC;
+            QFrame:focus {{ background: #24435F; border: 2px solid #2A72DC;
                            border-left: 5px solid {accent}; }}
         ''')
 
@@ -112,7 +112,7 @@ class NavigationTile(QFrame):
         info.setContentsMargins(0, 0, 0, 0)
         category_label = QLabel(category_title)
         category_label.setStyleSheet(
-            f'QLabel {{ color: {accent}; font-size: 12px; font-weight: 700;'
+            f'QLabel {{ color: #ADD8F0; font-size: 12px; font-weight: 700;'
             ' background: transparent; border: none; }'
         )
         category_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -120,7 +120,7 @@ class NavigationTile(QFrame):
 
         self.title_label = QLabel(self._title)
         self.title_label.setStyleSheet(
-            'QLabel { color: #142F53; font-size: 15px; font-weight: 700;'
+            'QLabel { color: #EDF6FF; font-size: 15px; font-weight: 700;'
             ' background: transparent; border: none; }'
         )
         self.title_label.setMinimumWidth(0)
@@ -133,7 +133,7 @@ class NavigationTile(QFrame):
         arrow.setAlignment(Qt.AlignCenter)
         arrow.setFixedWidth(21)
         arrow.setStyleSheet(
-            'QLabel { color: #46719C; font-size: 23px; font-weight: 600;'
+            'QLabel { color: #A4C4E5; font-size: 23px; font-weight: 600;'
             ' background: transparent; border: none; }'
         )
         arrow.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -158,6 +158,34 @@ class NavigationTile(QFrame):
         super().keyPressEvent(event)
 
 
+class CurrentPageTabs(QTabWidget):
+    """Hidden-tab navigation sizes its frame from the visible page only.
+
+    A stock QTabWidget takes the maximum hint of every page. With an outer
+    scroll area, a large hidden legacy form can then push a self-scrolling
+    workspace's header and actions offscreen.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda index: self.updateGeometry())
+
+    def _page_hint(self, minimum):
+        page = self.currentWidget()
+        if page is None or not self.tabBar().isHidden():
+            return super().minimumSizeHint() if minimum else super().sizeHint()
+        hint = page.minimumSizeHint() if minimum else page.sizeHint()
+        hint = hint.expandedTo(page.minimumSize())
+        margins = self.contentsMargins()
+        return QSize(hint.width() + margins.left() + margins.right() + 8,
+                     hint.height() + margins.top() + margins.bottom() + 8)
+
+    def minimumSizeHint(self):
+        return self._page_hint(True)
+
+    def sizeHint(self):
+        return self._page_hint(False)
+
+
 class ModuleNavigation(QWidget):
     """Keep the original QTabWidget/API, with a more legible home screen."""
 
@@ -167,11 +195,25 @@ class ModuleNavigation(QWidget):
         super().__init__(parent)
         self._ready = False
         self._last_page = None
+        self._active_feature_group = None
+        self._card_columns = None
+        self._card_reflow_pending = False
+        self._home_render_signature = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
-        bar = QHBoxLayout()
+        self.header_frame = QFrame(self)
+        self.header_frame.setObjectName("moduleNavigationHeader")
+        self.header_frame.setStyleSheet(
+            "QFrame#moduleNavigationHeader {"
+            " background-color: #101E30;"
+            " border: 1px solid #37516B;"
+            " border-radius: 10px;"
+            "}"
+        )
+        bar = QHBoxLayout(self.header_frame)
+        bar.setContentsMargins(10, 8, 10, 8)
         bar.setSpacing(10)
         self.menu_button = QPushButton('☰  機能一覧')
         self.menu_button.setObjectName('moduleNavigationMenuButton')
@@ -188,20 +230,25 @@ class ModuleNavigation(QWidget):
         self.home_button.setObjectName('moduleNavigationHomeButton')
         self.home_button.clicked.connect(self.show_home)
         self.home_button.setStyleSheet('''
-            QPushButton { background: #FFFFFF; color: #1555B4;
-                border: 1px solid #D2E1F7; border-radius: 9px;
+            QPushButton { background: #162A40; color: #DFEAF5;
+                border: 1px solid #37516B; border-radius: 9px;
                 padding: 10px 16px; font-weight: 700; }
-            QPushButton:hover { background: #F0F6FF; }
+            QPushButton:hover { background: #223C59; }
         ''')
         self.page_title = QLabel('ホーム')
-        self.page_title.setStyleSheet('font-weight: 700; color: #142B50; font-size: 15px;')
+        self.page_title.setStyleSheet('font-weight: 700; color: #DCEBF7; font-size: 15px;')
+        self.page_title.setMinimumWidth(0)
+        self.page_title.setWordWrap(True)
+        self.page_title.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Preferred
+        )
         self.category_badge = QLabel('')
         self.category_badge.setVisible(False)
         bar.addWidget(self.menu_button)
         bar.addWidget(self.home_button)
         bar.addWidget(self.page_title, 1)
         bar.addWidget(self.category_badge)
-        layout.addLayout(bar)
+        layout.addWidget(self.header_frame)
 
         self.stack = QStackedWidget(self)
         self.home = QWidget()
@@ -215,6 +262,7 @@ class ModuleNavigation(QWidget):
         home_layout.addWidget(heading)
         subtitle = QLabel('機能を目的別に整理しました。機能名・カテゴリ・関連語（GPS、IMU、センサー等）で検索できます。')
         subtitle.setStyleSheet('color: #4D6583; font-size: 12px;')
+        subtitle.setWordWrap(True)
         home_layout.addWidget(subtitle)
 
         # v22: task-focused entry points; underlying screens stay untouched.
@@ -223,6 +271,9 @@ class ModuleNavigation(QWidget):
         guide_label.setStyleSheet('color: #254A75; font-size: 13px; font-weight: 700;')
         home_layout.addWidget(guide_label)
         quick_grid = QGridLayout()
+        self._quick_grid = quick_grid
+        self._quick_buttons = []
+        self._quick_columns = None
         quick_grid.setHorizontalSpacing(10)
         quick_grid.setVerticalSpacing(8)
         quick_entries = [
@@ -235,6 +286,11 @@ class ModuleNavigation(QWidget):
             quick = QPushButton(f'{label}　｜　{description}')
             quick.setObjectName(f'moduleNavigationV22Quick{pos+1}')
             quick.setMinimumHeight(37)
+            quick.setMinimumWidth(0)
+            quick.setSizePolicy(
+                QSizePolicy.Ignored,
+                QSizePolicy.Preferred
+            )
             quick.setStyleSheet("""
                 QPushButton { background: #FFFFFF; border: 1px solid #BED2EA;
                     border-radius: 8px; padding: 8px 11px; text-align: left;
@@ -244,6 +300,7 @@ class ModuleNavigation(QWidget):
             """)
             quick.setToolTip(f'{label}：{description}')
             quick.clicked.connect(lambda checked=False, name=target: self.open_named_tab(name))
+            self._quick_buttons.append(quick)
             quick_grid.addWidget(quick, pos // 2, pos % 2)
         home_layout.addLayout(quick_grid)
 
@@ -262,22 +319,58 @@ class ModuleNavigation(QWidget):
         all_label = QLabel('すべての機能を探す（カテゴリ・キーワード検索）')
         all_label.setStyleSheet('color: #284D79; font-size: 13px; font-weight: 700;')
         home_layout.addWidget(all_label)
-        legend = QHBoxLayout()
-        legend.setSpacing(7)
-        for key in ('landing', 'control', 'fault', 'results', 'simulation', 'guide'):
-            name, accent, pale, _ = CATEGORIES[key]
-            chip = QPushButton('●  ' + name)
-            chip.setObjectName('moduleNavigationCategory' + key.capitalize())
-            chip.setToolTip(name + 'の機能を絞り込む（再度押すと解除）')
-            chip.setStyleSheet(
-                f'QPushButton {{ color: {accent}; background: {pale}; border: 1px solid {pale};'
-                'border-radius: 13px; padding: 6px 12px; font-weight: 750; min-height: 17px; }'
-                f'QPushButton:hover {{ border: 1px solid {accent}; }}'
+        # 目的別の5カテゴリーと「すべて」
+        category_grid = QGridLayout()
+        category_grid.setHorizontalSpacing(8)
+        category_grid.setVerticalSpacing(7)
+
+        self._group_buttons = {}
+
+        options = [("all", "すべて")]
+        options.extend(
+            (key, label)
+            for key, label, _ in FEATURE_GROUPS
+            if key not in ("other",)
+        )
+
+        for position, (key, label) in enumerate(options):
+            chip = QPushButton(label)
+            chip.setObjectName(
+                "moduleNavigationFeatureGroup"
+                + key.capitalize()
             )
-            chip.clicked.connect(lambda checked=False, label=name: self._toggle_category(label))
-            legend.addWidget(chip)
-        legend.addStretch(1)
-        home_layout.addLayout(legend)
+            chip.setCheckable(True)
+            chip.setMinimumHeight(34)
+            chip.setStyleSheet("""
+                QPushButton {
+                    background: #142B42;
+                    color: #DCEBF7;
+                    border: 1px solid #45627D;
+                    border-radius: 8px;
+                    padding: 7px 10px;
+                    font-weight: 650;
+                }
+                QPushButton:hover {
+                    background: #20445F;
+                    border-color: #7BDFF4;
+                }
+                QPushButton:checked {
+                    background: #235875;
+                    color: #FFFFFF;
+                    border: 1px solid #7BDFF4;
+                }
+            """)
+            chip.clicked.connect(
+                lambda checked=False, group=key:
+                self._select_feature_group(group)
+            )
+            self._group_buttons[key] = chip
+            category_grid.addWidget(
+                chip, position // 3, position % 3
+            )
+
+        self._refresh_feature_group_buttons()
+        home_layout.addLayout(category_grid)
 
         self.search = JapaneseSearchEdit()
         self.search.setObjectName('moduleNavigationSearch')
@@ -301,11 +394,13 @@ class ModuleNavigation(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
-        self.scroll.setStyleSheet('QScrollArea { background: transparent; border: none; }')
+        self.scroll.setStyleSheet('QScrollArea { background: #0B1B2D; border: none; }')
+        self.scroll.viewport().setStyleSheet('background: #0B1B2D;')
+        self.scroll.viewport().installEventFilter(self)
         home_layout.addWidget(self.scroll, 1)
         self.stack.addWidget(self.home)
 
-        self.tabs = QTabWidget()
+        self.tabs = CurrentPageTabs()
         self.tabs.tabBar().hide()
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.stack.addWidget(self.tabs)
@@ -313,13 +408,76 @@ class ModuleNavigation(QWidget):
         self.stack.setCurrentWidget(self.home)
         QTimer.singleShot(0, self._initialize)
 
+    @staticmethod
+    def quick_column_count(width):
+        if width >= 700:
+            return 2
+        return 1
+
+    def _reflow_quick_actions(self):
+        if not getattr(self, "_ready", False):
+            return
+
+        columns = self.quick_column_count(self.width())
+
+        if columns == self._quick_columns:
+            return
+
+        self._quick_columns = columns
+
+        # ボタン自体は作り直さず、位置だけ変更する
+        for button in self._quick_buttons:
+            self._quick_grid.removeWidget(button)
+
+        for i, button in enumerate(self._quick_buttons):
+            self._quick_grid.addWidget(
+                button,
+                i // columns,
+                i % columns
+            )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "_ready", False):
+            self._reflow_quick_actions()
+            self._schedule_card_reflow()
+
+    def eventFilter(self, watched, event):
+        from PySide6.QtCore import QEvent
+
+        if (
+            getattr(self, "_ready", False)
+            and hasattr(self, "scroll")
+            and watched is self.scroll.viewport()
+            and event.type() == QEvent.Resize
+        ):
+            self._schedule_card_reflow()
+
+        return super().eventFilter(watched, event)
+
     def _initialize(self):
         self._ready = True
+        self._reflow_quick_actions()
         self.rebuild_home()
         self.show_home()
+        self._schedule_card_reflow()
 
     def _items(self):
         return [(i, self.tabs.tabText(i)) for i in range(self.tabs.count())]
+
+    def _refresh_feature_group_buttons(self):
+        active = self._active_feature_group or "all"
+        for key, button in self._group_buttons.items():
+            button.setChecked(key == active)
+
+    def _select_feature_group(self, group):
+        if group == "all" or group == self._active_feature_group:
+            self._active_feature_group = None
+        else:
+            self._active_feature_group = group
+
+        self._refresh_feature_group_buttons()
+        self.rebuild_home()
 
     def _toggle_category(self, label):
         # Category pills remain usable even without a functioning OS-side IME.
@@ -345,8 +503,7 @@ class ModuleNavigation(QWidget):
         return re.sub(r"[（(]\s*v(?:1[0-9]|2[0-9])(?:\.[0-9]+)?\s*[）)]", "", title, flags=re.I).strip()
 
     def _make_tile(self, tab_index, title):
-        category = category_for(title)
-        category_title, accent, pale, hint = CATEGORIES[category]
+        category_title, accent, pale, hint = feature_group_presentation(title)
         # QFrame-based card: avoids QPushButton QSS clipping in WSL/X11.
         tile = NavigationTile(self._display_title(title), category_title, accent, pale,
                               ITEM_ICONS.get(title, '◈'))
@@ -355,37 +512,159 @@ class ModuleNavigation(QWidget):
         tile.clicked.connect(lambda checked=False, i=tab_index: self.open_tab(i))
         return tile
 
+    @staticmethod
+    def feature_column_count(width):
+        return 1 if width < 720 else 2
+
+    def _schedule_card_reflow(self):
+        if self._card_reflow_pending:
+            return
+        self._card_reflow_pending = True
+        QTimer.singleShot(0, self._reflow_feature_cards)
+
+    def _reflow_feature_cards(self):
+        self._card_reflow_pending = False
+        if not getattr(self, "_ready", False):
+            return
+        if self.search.composing:
+            return
+        columns = self.feature_column_count(
+            self.scroll.viewport().width()
+        )
+        if columns != self._card_columns:
+            self.rebuild_home()
+
     def rebuild_home(self, *_):
         if not self._ready:
             return
+
+        columns = self.feature_column_count(
+            self.scroll.viewport().width()
+        )
+        signature = (
+            columns,
+            tuple(self._items()),
+            self.search.text(),
+            self._active_feature_group,
+        )
+
+        if (signature == self._home_render_signature
+                and self.scroll.widget() is not None):
+            return
+
+        self._card_columns = columns
+
         container = QWidget()
+        container.setObjectName('moduleNavigationGridContainer')
+        container.setStyleSheet(
+            'QWidget#moduleNavigationGridContainer { background-color: #0B1B2D; }'
+        )
         grid = QGridLayout(container)
         grid.setContentsMargins(4, 10, 4, 14)
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(11)
+
         query = self.search.text()
+
         matched = [
-            (i, name) for i, name in self._items()
+            (i, name)
+            for i, name in self._items()
             if matches_search(name, CATEGORIES[category_for(name)][0], query)
         ]
-        for position, (tab_index, title) in enumerate(matched):
-            grid.addWidget(self._make_tile(tab_index, title), position // 2, position % 2)
-        if not matched:
-            empty = QLabel('一致する機能がありません。別のキーワードを入力してください。')
-            empty.setStyleSheet('padding: 20px; color: #526780;')
-            grid.addWidget(empty, 0, 0)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        row_count = (len(matched) + 1) // 2
-        for row in range(row_count):
+
+        if self._active_feature_group is not None:
+            matched = [
+                (i, name)
+                for i, name in matched
+                if feature_group_for(name)
+                == self._active_feature_group
+            ]
+
+        grouped = {
+            key: [] for key, _, _ in FEATURE_GROUPS
+        }
+
+        for tab_index, title in matched:
+            key = feature_group_for(title)
+            grouped[key].append((tab_index, title))
+
+        row = 0
+        header_count = 0
+        tile_row_count = 0
+
+        for key, label, hint in FEATURE_GROUPS:
+            items = grouped[key]
+            if not items:
+                continue
+
+            heading = QLabel(
+                f"{label}（{len(items)}件）"
+            )
+            heading.setObjectName(
+                "moduleNavigationGroup" + key.capitalize()
+            )
+            heading.setToolTip(hint)
+            heading.setStyleSheet(
+                "font-size: 15px; "
+                "font-weight: 750; "
+                "color: #E2EFFB; "
+                "padding: 5px 3px;"
+            )
+
+            grid.addWidget(heading, row, 0, 1, columns)
+            grid.setRowMinimumHeight(row, 34)
+
+            row += 1
+            header_count += 1
+
+            for position, (tab_index, title) in enumerate(items):
+                tile_row = row + position // columns
+                tile_col = position % columns
+                grid.addWidget(
+                    self._make_tile(tab_index, title),
+                    tile_row,
+                    tile_col
+                )
+
+            rows_for_group = (len(items) + columns - 1) // columns
+
             grid.setRowMinimumHeight(row, NavigationTile.HEIGHT)
-        # Reserve the entire card rows; overflow scrolls instead of shrinking.
-        minimum = 10 + 14 + row_count * NavigationTile.HEIGHT + max(0, row_count - 1) * 11
+            for r in range(row + 1, row + rows_for_group):
+                grid.setRowMinimumHeight(r, NavigationTile.HEIGHT)
+
+            row += rows_for_group
+            tile_row_count += rows_for_group
+
+        if not matched:
+            empty = QLabel(
+                "一致する機能がありません。"
+                "別のキーワードを入力してください。"
+            )
+            empty.setStyleSheet("padding: 20px;")
+            grid.addWidget(empty, 0, 0, 1, columns)
+
+        grid.setColumnStretch(0, 1)
+        if columns == 2:
+            grid.setColumnStretch(1, 1)
+
+        minimum = (
+            24
+            + header_count * 34
+            + tile_row_count * NavigationTile.HEIGHT
+            + max(0, row - 1) * 11
+        )
+
         container.setMinimumHeight(max(80, minimum))
-        container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.MinimumExpanding)
-        grid.setRowStretch(row_count, 1)
+        container.setSizePolicy(
+            QSizePolicy.Expanding,
+            QSizePolicy.MinimumExpanding
+        )
+        grid.setRowStretch(row, 1)
+
         prior = self.scroll.takeWidget()
         self.scroll.setWidget(container)
+        self._home_render_signature = signature
+
         if prior is not None:
             prior.deleteLater()
 
@@ -409,23 +688,38 @@ class ModuleNavigation(QWidget):
         if not 0 <= index < self.tabs.count():
             return
         self.tabs.setCurrentIndex(index)
-        self.stack.setCurrentWidget(self.tabs)
+        self.stack.setCurrentWidget(getattr(self, "tabs_page", self.tabs))
         self._last_page = index
         self._update_header(index)
 
     def show_home(self):
+        if hasattr(self, "project_home"):
+            self.project_home.refresh()
+            self.stack.setCurrentWidget(self.project_home)
+            self.page_title.setText("プロジェクト概要")
+            self.page_title.setStyleSheet("color: #DCEBF7; font-weight: 600;")
+            self.category_badge.setVisible(False)
+            return
         # Navigation and filtering must not disturb native IME composition.
         if not self.search.composing:
             self.rebuild_home()
         self.stack.setCurrentWidget(self.home)
         self.page_title.setText('ホーム')
-        self.page_title.setStyleSheet('font-weight: 700; color: #142B50; font-size: 15px;')
+        self.page_title.setStyleSheet('font-weight: 700; color: #DCEBF7; font-size: 15px;')
+        self.category_badge.setVisible(False)
+
+    def show_all_features(self):
+        self.rebuild_home()
+        self.stack.setCurrentWidget(self.home)
+        self.page_title.setText("すべての機能")
         self.category_badge.setVisible(False)
 
     def show_menu(self):
         menu = QMenu(self)
         action = menu.addAction('⌂  ホーム')
         action.triggered.connect(self.show_home)
+        action = menu.addAction("すべての機能・検索")
+        action.triggered.connect(self.show_all_features)
         menu.addSeparator()
         for i, title in self._items():
             action = menu.addAction(self._display_title(title))
@@ -433,13 +727,14 @@ class ModuleNavigation(QWidget):
         menu.exec(self.menu_button.mapToGlobal(self.menu_button.rect().bottomLeft()))
 
     def _on_tab_changed(self, index):
-        if self.stack.currentWidget() is self.tabs and index >= 0:
+        if self.stack.currentWidget() is getattr(self, "tabs_page", self.tabs) and index >= 0:
             self._update_header(index)
 
     def _update_header(self, index):
         title = self.tabs.tabText(index)
-        key = category_for(title)
-        name, accent, pale, _ = CATEGORIES[key]
+        name, accent, pale, _ = feature_group_presentation(title)
+        if hasattr(self, "project_home"):
+            accent, pale = "#7BDFF4", "#112A40"
         self.page_title.setText(self._display_title(title))
         self.page_title.setStyleSheet(f'font-weight: 750; color: {accent}; font-size: 15px;')
         self.category_badge.setText(name)

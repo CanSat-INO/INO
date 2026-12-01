@@ -121,6 +121,9 @@ class GitHubSync:
         """Copy the entire local ledger before the first remote import."""
         records.setup_data()
         backup_root = records.DATA_DIR.parent / (records.DATA_DIR.name + "_backups")
+        import project_store
+        if project_store.active_id():
+            backup_root = project_store.backup_dir() / 'github'
         backup_root.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         dest = backup_root / f"before_github_download_{stamp}_{uuid.uuid4().hex[:8]}"
@@ -164,10 +167,39 @@ class GitHubSync:
                             "records": [rec]}, ensure_ascii=False,
                            indent=2, sort_keys=True) + "\n").encode("utf-8")
 
+    def find_legacy_record(self, rid):
+        """Compare by decoded record, allowing equivalent older serialization."""
+        matches = []
+        for root in (REMOTE_RECORDS, LEGACY_REMOTE_RECORDS):
+            raw = self._get_file(f"{root}/{rid}.json")
+            if raw is None:
+                continue
+            if len(raw) > MAX_REMOTE_MANIFEST_BYTES:
+                raise SyncError("旧形式の実験記録が大きすぎます。")
+            try:
+                value = json.loads(raw)
+                entry, = value["records"]
+                if (value["format"] != records.FORMAT or value["version"] != records.FORMAT_VERSION
+                        or not isinstance(entry, dict) or entry.get("id") != rid):
+                    raise ValueError("record ID or format mismatch")
+            except (ValueError, KeyError, TypeError) as exc:
+                raise SyncError(f"旧形式の実験記録 {rid[:12]} が不正です。") from exc
+            matches.append(entry)
+        if len(matches) == 2 and matches[0] != matches[1]:
+            raise SyncError(f"旧形式の実験記録 {rid[:12]} に競合があります。")
+        return matches[0] if matches else None
+
+    def _project_api(self):
+        from project_auto_core import ProjectAPI
+        return ProjectAPI(self.repo, self.branch)
+
     def upload(self, record_ids: list[str]) -> dict:
         """Upload selected local records. Safe to retry; refuses conflicting IDs."""
         if not record_ids:
             raise SyncError("アップロードする実験結果を選択してください。")
+        import project_store as store
+        if store.active_id():
+            return self._upload_project(record_ids)
         self._require_private_repository()
         local = {r["id"]: r for r in records.load_records()}
         sent = skipped = 0
@@ -182,16 +214,10 @@ class GitHubSync:
             manifest_path = f"{REMOTE_RECORDS}/{rid}.json"
             # Refuse ID collisions across both the old and new layouts.
             # Identical legacy records remain at their old path; never duplicate them.
-            existing_anywhere = False
-            for root in (REMOTE_RECORDS, LEGACY_REMOTE_RECORDS):
-                previous = self._get_file(f"{root}/{rid}.json")
-                if previous is not None:
-                    if previous != manifest:
-                        raise SyncError(
-                            f"ID {rid[:12]} の記録がGitHub上に既に存在し、内容が異なります。"
-                            "新旧いずれの保存先も上書きしません。")
-                    existing_anywhere = True
-            if existing_anywhere:
+            previous = self.find_legacy_record(rid)
+            if previous is not None:
+                if previous != rec:
+                    raise SyncError(f"ID {rid[:12]} の旧形式記録と内容が異なります。")
                 skipped += 1
                 continue
             # Write attachments BEFORE manifest so partially finished pushes
@@ -213,7 +239,59 @@ class GitHubSync:
             sent += 1
         return {"uploaded": sent, "skipped": skipped}
 
+    def _upload_project(self, record_ids):
+        import project_auto_core as core
+        import project_settings
+        import project_store as store
+        project = store.read_project(store.active_id())
+        local = {r["id"]: r for r in records.load_records()}
+        ids = list(dict.fromkeys(record_ids))
+        if any(rid not in local for rid in ids):
+            raise SyncError("選択した実験がローカル台帳にありません。")
+        result = self._project_api().cycle(
+            core.document(project), [local[rid] for rid in ids], records.ATTACHMENTS_DIR,
+            set(), shared_root=project_settings.read(project.id)["shared_root"], download=False)
+        if result["conflicts"] or result["blocked"]:
+            raise SyncError(f"送信 {result['sent']} 件。競合・未送信: "
+                            f"{result['conflicts'] or result['blocked']}")
+        with records.transaction():
+            current = {r["id"]: r for r in records.load_records()}
+            for record, transport in result["transports"]:
+                if current.get(record["id"]) == record:
+                    core.transport.save(record, transport)
+        return {"uploaded": result["sent"], "skipped": len(ids) - result["sent"]}
+
     def download(self) -> dict:
+        import project_auto_core as core
+        import project_store as store
+        from record_trash import deleted_ids
+        if not store.active_id():
+            return self._download_legacy()
+        project = core.document(store.read_project(store.active_id()))
+        api = self._project_api()
+        added = 0
+        checked = None
+        while True:
+            local = records.load_records()
+            result = api.cycle(project, local, records.ATTACHMENTS_DIR,
+                               deleted_ids(), upload=False, compare_existing=checked is None)
+            if checked is None:
+                checked = {rid: "skipped" for rid in result["confirmed"]}
+                checked.update({rid: "conflicts" for rid in result["conflicts"]})
+            if not result["received"]:
+                break
+            merged = core.receive(result["received"])
+            added += merged["added"]
+            checked.update({rid: "conflicts" for rid in merged["conflicts"]})
+            for record, *_ in result["received"]:
+                checked.setdefault(record["id"], "added")
+            if not merged["added"]:
+                break
+        legacy = self._download_legacy(checked, result["remote_ids"])
+        legacy["added"] += added
+        return legacy
+
+    def _download_legacy(self, checked=None, project_remote_ids=()) -> dict:
         """Read both INO and legacy GitHub locations, merging without overwrites.
 
         New data/ino records take precedence when the same manifest exists in both.
@@ -223,10 +301,12 @@ class GitHubSync:
         # Record-ID -> [(remote records root, remote attachments root), ...].
         # Preserve priority: the new INO path is checked before the legacy path.
         locations: dict[str, list[tuple[str, str]]] = {}
-        for record_root, attach_root in (
+        roots = [
             (REMOTE_RECORDS, REMOTE_ATTACHMENTS),
             (LEGACY_REMOTE_RECORDS, LEGACY_REMOTE_ATTACHMENTS),
-        ):
+        ]
+        import project_store
+        for record_root, attach_root in roots:
             listing = self._api("GET", self._contents_url(record_root, ref=True), allow_404=True)
             if listing is None:
                 continue
@@ -244,10 +324,10 @@ class GitHubSync:
                 rid = filename[:-5]
                 locations.setdefault(rid, []).append((record_root, attach_root))
 
-        if not locations:
+        if not locations and checked is None:
             return {"added": 0, "skipped": 0, "conflicts": 0, "remote": 0}
         local = {r["id"]: r for r in records.load_records()}
-        added = skipped = conflicts = skipped_deleted = 0
+        added = skipped = conflicts = skipped_deleted = skipped_project = 0
         local_deleted = deleted_ids()
         backup = None
         for rid in sorted(locations):
@@ -278,8 +358,20 @@ class GitHubSync:
                 not isinstance(remote_records[0], dict) or remote_records[0].get("id") != rid):
                 raise SyncError(f"GitHubの実験記録 {rid[:12]} の形式が一致しません。")
             rec = remote_records[0]
+            import project_store
+            if not project_store.record_matches(rec):
+                skipped_project += 1
+                continue
+            if obj.get('storage') is not None:
+                raise SyncError('旧パス上に共有フォルダーのZIPを含む記録があります。共有先を確認してください。')
             if rid in local:
-                if rec == local[rid]:
+                same = rec == local[rid]
+                if checked is not None:
+                    if same:
+                        checked.setdefault(rid, "skipped")
+                    else:
+                        checked[rid] = "conflicts"
+                elif same:
                     skipped += 1
                 else:
                     conflicts += 1
@@ -314,6 +406,10 @@ class GitHubSync:
                 conflicts += result["conflicts"]
                 if result["added"]:
                     local[rid] = rec
+        if checked is not None:
+            skipped += sum(outcome == "skipped" for outcome in checked.values())
+            conflicts += sum(outcome == "conflicts" for outcome in checked.values())
         return {"added": added, "skipped": skipped, "conflicts": conflicts,
-                "remote": len(locations), "skipped_deleted": skipped_deleted,
+                "remote": len(locations.keys() | set(project_remote_ids)), "skipped_deleted": skipped_deleted,
+                "skipped_project": skipped_project,
                 "backup": str(backup) if backup else None}

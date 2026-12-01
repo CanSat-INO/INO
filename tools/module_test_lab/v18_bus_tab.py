@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from project_store import export_path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
@@ -158,7 +159,7 @@ class VirtualBusV18Tab(QWidget):
         if self.result is None:
             return
         name = f'v18_{self.result.scenario}.{suffix}'
-        output, _ = QFileDialog.getSaveFileName(self, '仮想試験ログを保存', name, filter_name)
+        output, _ = QFileDialog.getSaveFileName(self, '仮想試験ログを保存', export_path(name), filter_name)
         if not output:
             return
         try:

@@ -5,13 +5,15 @@ No serial port, GPIO, simulation execution, code compiling, or upload.
 from __future__ import annotations
 
 from pathlib import Path
+from project_store import export_path
+from workspace_ui_state import FormSaveState
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QLabel, QLineEdit, QComboBox, QPlainTextEdit, QPushButton,
     QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QTableWidget,
     QTableWidgetItem, QFileDialog, QMessageBox, QSplitter,
-    QAbstractItemView, QHeaderView,
+    QAbstractItemView, QHeaderView, QScrollArea,
 )
 
 from records import export_bundle
@@ -23,11 +25,27 @@ from v16_experiment_core import (
 
 
 class ExperimentJournalV16Tab(QWidget):
+    record_saved = Signal(dict)
+    form_state_changed = Signal()
+
     def __init__(self, *, host=None, parent=None):
         super().__init__(parent)
         self.host = host
         self.visible_records = []
-        root = QVBoxLayout(self)
+        self.form_save_state = FormSaveState()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QScrollArea.NoFrame)
+        self.scroll.setMinimumSize(0, 0)
+        outer.addWidget(self.scroll)
+
+        body = QWidget()
+        self.scroll.setWidget(body)
+        root = QVBoxLayout(body)
+
         title = QLabel('v16｜ブレッドボード実験・コード版・ログ管理')
         title.setStyleSheet('font-size: 19px; color: #17365e; font-weight: bold;')
         root.addWidget(title)
@@ -38,6 +56,11 @@ class ExperimentJournalV16Tab(QWidget):
         )
         intro.setWordWrap(True)
         root.addWidget(intro)
+        self.form_status = QLabel()
+        self.form_status.setObjectName('v16FormSaveState')
+        self.form_status.setWordWrap(True)
+        self.form_status.setTextFormat(Qt.PlainText)
+        root.addWidget(self.form_status)
 
         form = QGroupBox('新しい実験の記録（保存ボタンを押すまで登録されません）')
         grid = QGridLayout(form)
@@ -106,7 +129,7 @@ class ExperimentJournalV16Tab(QWidget):
         actions.addStretch(1)
         root.addLayout(actions)
         share_row = QHBoxLayout()
-        share_row.addWidget(QLabel('GitHub共有（INO）：'))
+        share_row.addWidget(QLabel('GitHub共有：'))
         self.github_buttons = []
         for label, action in [
             ('接続確認', 'check'),
@@ -167,6 +190,7 @@ class ExperimentJournalV16Tab(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
+        self.table.setMinimumHeight(220)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         for col, width in [(0,150), (2,125), (3,135), (4,80), (5,110), (6,75)]:
@@ -184,11 +208,33 @@ class ExperimentJournalV16Tab(QWidget):
         splitter.addWidget(journal)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
+        self.details.setMinimumHeight(100)
         self.details.setPlaceholderText('一覧の行を選択すると、CSVのSHA256や配線メモが表示されます。')
         splitter.addWidget(self.details)
-        splitter.setSizes([290, 130])
+        splitter.setChildrenCollapsible(False)
+        splitter.setMinimumHeight(430)
+        splitter.setSizes([310, 110])
         root.addWidget(splitter, 1)
         self.reload()
+        for name in ('name','tester','board','code_version','hardware','wiring','expected','observed','csv_path','code_path'):
+            getattr(self,name).textChanged.connect(self._refresh_form_state)
+        for combo in (self.module,self.phase,self.status):
+            combo.currentTextChanged.connect(self._refresh_form_state)
+        self.notes.textChanged.connect(self._refresh_form_state)
+        self._refresh_form_state()
+
+    def _refresh_form_state(self, *_):
+        state = self.form_save_state.state(self._form_data())
+        record_id = self.form_save_state.record_id
+        if state == 'unsaved':
+            text = '実験結果：未保存。「実験記録を保存」でこのPCの台帳に登録します。'
+        elif state == 'changed':
+            text = '実験結果：前回の保存後に未保存の変更があります。'
+        else:
+            text = '実験結果：この入力をこのPCの台帳に保存済み。'
+        self.form_status.setText(text + (f' 前回のID：{record_id[:8]}' if record_id else ''))
+        self.form_status.setToolTip(record_id or '')
+        self.form_state_changed.emit()
 
     def github_action(self, action):
         """Use the already-existing host GitHub worker, never run Git in the UI."""
@@ -268,6 +314,9 @@ class ExperimentJournalV16Tab(QWidget):
             QMessageBox.warning(self, '実験記録を保存できません', str(exc))
             return
         self.message.setText('記録を保存しました。ID: ' + result['id'] + '（ローカル台帳）')
+        self.form_save_state.mark_saved(self._form_data(), result['id'])
+        self._refresh_form_state()
+        self.record_saved.emit(result)
         self.reload()
         if self.host is not None and hasattr(self.host, 'refresh_ledger'):
             self.host.refresh_ledger()
@@ -321,7 +370,7 @@ class ExperimentJournalV16Tab(QWidget):
     def export_csv(self, *_):
         if not self.visible_records:
             QMessageBox.information(self, '出力対象なし', '表示中の実験記録がありません。'); return
-        path, _ = QFileDialog.getSaveFileName(self, '実験一覧CSVを保存', 'cansat_experiments_v16.csv', 'CSV (*.csv)')
+        path, _ = QFileDialog.getSaveFileName(self, '実験一覧CSVを保存', export_path('cansat_experiments_v16.csv'), 'CSV (*.csv)')
         if not path: return
         try:
             n = export_experiment_csv(self.visible_records, Path(path))
@@ -333,7 +382,7 @@ class ExperimentJournalV16Tab(QWidget):
         chosen = self._selected_records()
         if not chosen:
             QMessageBox.information(self, '記録未選択', '履歴から出力する行を選択してください。'); return
-        path, _ = QFileDialog.getSaveFileName(self, '実験資料ZIPを保存', 'cansat_experiment_v16.zip', 'ZIP (*.zip)')
+        path, _ = QFileDialog.getSaveFileName(self, '実験資料ZIPを保存', export_path('cansat_experiment_v16.zip'), 'ZIP (*.zip)')
         if not path: return
         try:
             n = export_bundle([r['id'] for r in chosen], Path(path))

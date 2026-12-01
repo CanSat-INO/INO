@@ -4,8 +4,13 @@ Run with an existing PySide6 venv; no ROS 2 import or service required.
 from __future__ import annotations
 import sys
 from pathlib import Path
+from project_store import export_path
 import zipfile
 from datetime import datetime
+
+from project_store import bootstrap_cli
+if __name__ == "__main__":
+    bootstrap_cli()
 
 from PySide6.QtCore import Qt, QRect, QPointF, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QBrush
@@ -30,11 +35,11 @@ from v19_compare_tab import ExperimentCompareV19Tab
 from v20_workflow_tab import WorkflowV20Tab
 from v21_quality_tab import QualityV21Tab
 from simulation_common_tab import SimulationCommonTab
+from experiment_management_tab import ExperimentManagementTab
+from landing_sim import Config, SCENARIOS, make_trace, reference_detect, CONTACT_TIME
 from camera_sim_tab import CameraSimTab
 from mission_sim_tab import MissionSimTab
 from takezaki_field_tab import TakezakiFieldTab
-from experiment_management_tab import ExperimentManagementTab
-from landing_sim import Config, SCENARIOS, make_trace, reference_detect, CONTACT_TIME
 from github_sync import GitHubSync, REPO_DEFAULT, BRANCH_DEFAULT
 from record_trash import delete_selected, restore_archive, TrashError
 from dashboard import DashboardTab
@@ -207,14 +212,15 @@ class GitHubSyncWorker(QThread):
     succeeded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, action: str, ids: list[str] | None = None):
+    def __init__(self, action: str, ids: list[str] | None = None, destination=None):
         super().__init__()
         self.action = action
         self.ids = ids or []
+        self.destination = destination or (REPO_DEFAULT,BRANCH_DEFAULT)
 
     def run(self):
         try:
-            sync = GitHubSync(REPO_DEFAULT, BRANCH_DEFAULT)
+            sync = GitHubSync(*self.destination)
             if self.action == "check":
                 result = {"connection": sync.check_access()}
             elif self.action == "upload":
@@ -229,6 +235,7 @@ class GitHubSyncWorker(QThread):
 
 
 class TestLab(QMainWindow):
+    ledger_changed = Signal()
     def __init__(self):
         super().__init__()
         self.setWindowTitle("CanSat Module Test Lab  |  個別実験と結果集約")
@@ -242,18 +249,44 @@ class TestLab(QMainWindow):
         h = QLabel("CanSat Module Test Lab")
         h.setObjectName("moduleLabTitle")
         outer.addWidget(h)
-        info = QLabel("個別ロジック試験・Gazeboカメラ試験  |  実験台帳をZIP / GitHubで共有")
+        info = QLabel("統合ROS 2シミュレーターとは独立した実験環境  |  結果をZIP / GitHubで共有 → 1か所に集約")
         info.setObjectName("moduleLabSubtitle")
         outer.addWidget(info)
         self.navigation = ModuleNavigation(self); outer.addWidget(self.navigation, 1); self.tabs = self.navigation.tabs
-        self.build_sim_tab(); self.build_ledger_tab(); self.build_dashboard_tab(); self.build_arduino_csv_tab(); self.build_cpp_landing_tab(); self.build_landing_batch_tab(); self.build_landing_compare_tab(); self.build_landing_optimizer_tab(); self.build_module_network_tab(); self.build_cpp_module_tab(); self.build_module_fault_tab(); self.build_unified_results_tab(); self.build_individual_cpp_tab(); self.build_v14_host_tab(); self.build_v14_1_modules_tab(); self.build_v15_sensor_tab(); self.build_v16_journal_tab(); self.build_v17_phase_tab(); self.build_v18_bus_tab(); self.build_v19_compare_tab(); self.build_v20_workflow_tab(); self.build_v21_quality_tab(); self.build_simulation_common_tab(); self.build_experiment_management_tab(); self.build_camera_sim_tab(); self.build_mission_sim_tab(); self.build_guide_tab()
+        self.build_sim_tab(); self.build_ledger_tab(); self.build_dashboard_tab(); self.build_arduino_csv_tab(); self.build_cpp_landing_tab(); self.build_landing_batch_tab(); self.build_landing_compare_tab(); self.build_landing_optimizer_tab(); self.build_module_network_tab(); self.build_cpp_module_tab(); self.build_module_fault_tab(); self.build_unified_results_tab(); self.build_individual_cpp_tab(); self.build_v14_host_tab(); self.build_v14_1_modules_tab(); self.build_v15_sensor_tab(); self.build_v16_journal_tab(); self.build_v17_phase_tab(); self.build_v18_bus_tab(); self.build_v19_compare_tab(); self.build_v20_workflow_tab(); self.build_v21_quality_tab(); self.build_simulation_common_tab(); self.build_experiment_management_tab(); self.build_camera_sim_tab(); self.build_mission_sim_tab(); self.build_guide_tab(); self.build_ros_gazebo_diagnostics_tab(); self.build_platformio_project_tab()
         self.refresh_ledger()
         style_action_buttons(self)
+        from detached_tab_ui import install_detached_tab_ui
+        install_detached_tab_ui(self)
         self.statusBar().showMessage(f"実験記録の保存先: {DATA_DIR} | GitHub同期は手動です")
+
+    def build_ros_gazebo_diagnostics_tab(self):
+        from ros_gazebo_diagnostics_gui import RosGazeboDiagnosticsTab
+        self.ros_gazebo_diagnostics_tab = RosGazeboDiagnosticsTab()
+        self.tabs.addTab(self.ros_gazebo_diagnostics_tab, '環境診断')
+
+    def build_platformio_project_tab(self):
+        from platformio_project_tab import PlatformIOProjectTab
+        self.platformio_project_tab = PlatformIOProjectTab()
+        self.tabs.addTab(self.platformio_project_tab, 'PlatformIOコード検証')
 
     def build_sim_tab(self):
         tab = QWidget(); self.tabs.addTab(tab, "着地検知シミュレーション")
-        horizontal = QHBoxLayout(tab)
+        from PySide6.QtWidgets import QBoxLayout, QScrollArea, QFrame
+        from landing_responsive import LandingLayoutController
+
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea(tab)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+
+        content = QWidget()
+        horizontal = QBoxLayout(QBoxLayout.LeftToRight, content)
+        horizontal.setContentsMargins(9, 9, 9, 9)
+
         left = QWidget(); left.setMaximumWidth(360)
         left_lay = QVBoxLayout(left)
         setup = QGroupBox("仮想センサーデータの条件")
@@ -288,6 +321,13 @@ class TestLab(QMainWindow):
         gr = QVBoxLayout(graph_container)
         self.plot = SensorPlot(); gr.addWidget(self.plot)
         horizontal.addWidget(graph_container, 1)
+
+        scroll.setWidget(content)
+        self._landing_scroll = scroll
+        self._landing_content_layout = horizontal
+        self._landing_layout_controller = LandingLayoutController(
+            scroll, horizontal, left, threshold=900
+        )
 
     def run_reference(self):
         code = self.scenario.currentData()
@@ -345,32 +385,46 @@ class TestLab(QMainWindow):
         tab = QWidget(); self.tabs.addTab(tab, "実験記録・チーム共有")
         lay = QVBoxLayout(tab)
         self.summary = QLabel("")
+        self.summary.setWordWrap(True)
+        self.summary.setMinimumWidth(0)
         self.summary.setStyleSheet("font-weight: bold; color: #17365e; padding: 9px;")
         lay.addWidget(self.summary)
-        storage_row = QHBoxLayout()
+        storage_row = QVBoxLayout()
         self.storage_path_label = QLabel(f"ローカル実験記録: {DATA_DIR}")
         self.storage_path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        storage_row.addWidget(self.storage_path_label, 1)
+        self.storage_path_label.setWordWrap(True)
+        self.storage_path_label.setMinimumWidth(0)
+        storage_row.addWidget(self.storage_path_label)
+        storage_buttons = QHBoxLayout()
         copy_path_button = QPushButton("保存先をコピー")
         copy_path_button.clicked.connect(lambda: QApplication.clipboard().setText(str(DATA_DIR)))
-        storage_row.addWidget(copy_path_button)
+        storage_buttons.addWidget(copy_path_button)
         backup_button = QPushButton("バックアップZIPを作成")
         backup_button.clicked.connect(self.backup_local_experiments)
-        storage_row.addWidget(backup_button)
+        storage_buttons.addWidget(backup_button)
+        storage_row.addLayout(storage_buttons)
         lay.addLayout(storage_row)
-        row = QHBoxLayout()
+        action_rows = QVBoxLayout()
         actions = [("＋ 実機・外部試験を登録", self.add_manual),
                    ("選択結果を共有ZIPに出力", self.share_selected),
                    ("共有ZIPを取り込む", self.import_shared),
                    ("CSVで全結果を出力", self.export_table),
                    ("更新", self.refresh_ledger)]
-        for name, callback in actions:
-            b = QPushButton(name); b.clicked.connect(callback); row.addWidget(b)
-        lay.addLayout(row)
-        github_row = QHBoxLayout()
+        for pos, (name, callback) in enumerate(actions):
+            if pos % 2 == 0:
+                action_row = QHBoxLayout()
+                action_rows.addLayout(action_row)
+            b = QPushButton(name)
+            b.clicked.connect(callback)
+            action_row.addWidget(b)
+        lay.addLayout(action_rows)
+        github_row = QVBoxLayout()
         self.github_location = QLabel(f"GitHub保存先: {REPO_DEFAULT} / {BRANCH_DEFAULT}")
         self.github_location.setStyleSheet("color: #17365e; font-weight: bold;")
-        github_row.addWidget(self.github_location, 1)
+        self.github_location.setWordWrap(True)
+        self.github_location.setMinimumWidth(0)
+        github_row.addWidget(self.github_location)
+        github_buttons_row = QHBoxLayout()
         self.github_buttons = []
         for label, action in [("接続確認", "check"),
                               ("選択結果をGitHubに送信", "upload"),
@@ -378,22 +432,26 @@ class TestLab(QMainWindow):
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, a=action: self.start_github_sync(a))
             self.github_buttons.append(button)
-            github_row.addWidget(button)
+            github_buttons_row.addWidget(button)
+        github_row.addLayout(github_buttons_row)
         lay.addLayout(github_row)
         self.github_status = QLabel("GitHub同期は手動実行です。gh auth login済みのアカウントを使用します。")
         self.github_status.setStyleSheet("color: #566576;")
+        self.github_status.setWordWrap(True)
         lay.addWidget(self.github_status)
         # Keep data-management actions visible even when the ledger table is tall.
-        cleanup_row = QHBoxLayout()
+        cleanup_row = QVBoxLayout()
         cleanup_info = QLabel('選択した記録はローカルからのみ削除。復元用ZIPを必ず残します。GitHub上は変更しません。')
         cleanup_info.setWordWrap(True)
-        cleanup_row.addWidget(cleanup_info, 1)
+        cleanup_row.addWidget(cleanup_info)
+        cleanup_buttons = QHBoxLayout()
         self.delete_local_button = QPushButton('選択記録を削除（退避）')
         self.delete_local_button.clicked.connect(lambda checked=False: self.delete_local_selected())
-        cleanup_row.addWidget(self.delete_local_button)
+        cleanup_buttons.addWidget(self.delete_local_button)
         restore_button = QPushButton('退避ZIPから復元')
         restore_button.clicked.connect(self.restore_local_archive)
-        cleanup_row.addWidget(restore_button)
+        cleanup_buttons.addWidget(restore_button)
+        cleanup_row.addLayout(cleanup_buttons)
         lay.addLayout(cleanup_row)
         self.table = QTableWidget()
         cols = ["日時", "モジュール", "実験方法", "担当者", "試験ケース", "コード版", "結果", "観測値", "ID"]
@@ -408,6 +466,7 @@ class TestLab(QMainWindow):
         lay.addWidget(self.table, 1)
         note = QLabel("共有ZIPとGitHub同期を併用できます。GitHubに送信する前にログ中の秘密情報を確認してください。同一IDは上書きしません。")
         note.setStyleSheet("color: #566576;")
+        note.setWordWrap(True)
         lay.addWidget(note)
 
     def build_mission_sim_tab(self):
@@ -531,6 +590,7 @@ class TestLab(QMainWindow):
         self.summary.setText(f"保存済み {len(self.records)} 件   |   成功 {success} 件   |   失敗 {failed} 件   |   未判定 {len(self.records)-success-failed} 件   |   データ保存先: {DATA_DIR}")
         if hasattr(self, "dashboard"):
             self.dashboard.reload(self.records)
+        self.ledger_changed.emit()
 
     def add_manual(self):
         dialog = ManualRecordDialog(self)
@@ -586,7 +646,8 @@ class TestLab(QMainWindow):
         if self._sync_worker is not None:
             QMessageBox.warning(self, '同期中', 'GitHub同期の完了後に復元してください。')
             return
-        folder = str(Path.home() / 'cansat_module_lab_trash')
+        from project_store import trash_dir
+        folder = str(trash_dir())
         path, _ = QFileDialog.getOpenFileName(self, '退避ZIPを選んで復元', folder, 'ZIP (*.zip)')
         if not path:
             return
@@ -610,7 +671,7 @@ class TestLab(QMainWindow):
         if not ids:
             QMessageBox.information(self, "選択", "共有する結果の行を選択してください。複数選択できます。")
             return
-        suggested = str(Path.home() / "cansat-module-results.zip")
+        suggested = export_path("cansat-module-results.zip")
         path, _ = QFileDialog.getSaveFileName(self, "チーム共有ZIPの保存先", suggested, "ZIP (*.zip)")
         if not path: return
         try:
@@ -631,9 +692,18 @@ class TestLab(QMainWindow):
             QMessageBox.critical(self, "取り込みエラー", str(exc))
 
     def start_github_sync(self, action, record_ids=None):
+        auto = getattr(self, 'project_auto', None)
+        if auto is not None and not auto.manual_allowed():
+            QMessageBox.information(self, "自動共有を利用中", "手動同期を使う場合はホームで自動共有をOFFにし、通信の終了を待ってください。")
+            return
         if self._sync_worker is not None:
             QMessageBox.information(self, "GitHub同期中", "前の通信が終わるまでお待ちください。")
             return
+        try:
+            from project_settings import current_destination
+            repository,branch=current_destination()
+        except (ValueError,OSError) as exc:
+            QMessageBox.warning(self,'共有先を指定してください',str(exc));return
         ids = list(dict.fromkeys(record_ids if record_ids is not None else
                                  (self.selected_ids() if action == "upload" else [])))
         if action == "upload" and not ids:
@@ -655,11 +725,11 @@ class TestLab(QMainWindow):
                 summary.append(f"・{rec.get('scenario', '名称なし')[:50]}  [添付: {names[:110]}]")
             if len(selected) > 8:
                 summary.append(f"…ほか {len(selected) - 8} 件")
-            question = (f"{len(ids)}件の実験記録を {REPO_DEFAULT} / {BRANCH_DEFAULT} へ直接送信します。\n"
+            question = (f"{len(ids)}件の実験記録を {repository} / {branch} へ直接送信します。\n" +
                         "\n".join(summary) + "\n\n"
                         "添付したCSV・ソースコードも送信対象です。\n"
                         "個人情報・パスワード・トークンなどを含まないか確認しましたか？\n"
-                        "公開リポジトリへの送信は禁止します。同じIDは上書きしません。")
+                        "公開先への送信には当該プロジェクト・リポジトリ・ブランチへの公開同意が必要です。同じIDは上書きしません。")
             if QMessageBox.question(self, "GitHub送信の最終確認", question,
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                 return
@@ -669,7 +739,7 @@ class TestLab(QMainWindow):
             self.v16_journal_tab.set_sync_busy(True)
             self.v16_journal_tab.set_sync_status("GitHubと通信中です。完了までアプリを閉じないでください。")
         self.github_status.setText("GitHubと通信しています。完了するまでアプリを閉じないでください。")
-        worker = GitHubSyncWorker(action, ids)
+        worker = GitHubSyncWorker(action, ids,(repository,branch))
         self._sync_worker = worker
         worker.succeeded.connect(lambda result, a=action: self._on_sync_success(a, result))
         worker.failed.connect(self._on_sync_failure)
@@ -682,7 +752,7 @@ class TestLab(QMainWindow):
         elif action == "upload":
             msg = (f"送信した実験: {result['uploaded']}件\n"
                    f"登録済みで送信不要: {result['skipped']}件\n"
-                   "GitHub上の experiments/records に記録されます。")
+                   "プロジェクト共有では data/ino/projects/<ID>/records に記録されます。")
         else:
             self.refresh_ledger()
             if hasattr(self, 'v16_journal_tab'):
@@ -692,6 +762,7 @@ class TestLab(QMainWindow):
                    f"同一IDの重複: {result['skipped']}件\n"
                    f"同一IDで内容が異なる記録（未上書き）: {result['conflicts']}件\n"
                    f"このPCで削除済みのため取得しない記録: {result.get('skipped_deleted', 0)}件")
+            msg += f"\n別プロジェクトのため取得しない記録: {result.get('skipped_project', 0)}件"
             if result.get('backup'):
                 msg += f"\n取得前のバックアップ: {result['backup']}"
         if hasattr(self, 'v16_journal_tab'):
@@ -727,13 +798,15 @@ class TestLab(QMainWindow):
         temp_path = None
         try:
             load_records()  # Confirm the current record file is readable.
-            backup_dir = Path.home() / "cansat_module_lab_backups"
+            from project_store import backup_dir as project_backup_dir
+            backup_dir = project_backup_dir()
             backup_dir.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             target = backup_dir / f"ino_experiments_{stamp}.zip"
             temp_path = backup_dir / f".ino_experiments_{stamp}.partial"
             with temp_path.open("xb") as output:
-                os.fchmod(output.fileno(), 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(output.fileno(), 0o600)
                 with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
                     z.write(DATA_DIR / "records.json", "records.json")
                     for source in sorted(ATTACHMENTS_DIR.rglob("*")):
@@ -755,23 +828,52 @@ class TestLab(QMainWindow):
                 temp_path.unlink(missing_ok=True)
 
     def closeEvent(self, event):
+        connection_dialog=getattr(self,'project_connection_dialog',None)
+        if connection_dialog is not None and connection_dialog.before_host_close():
+            event.ignore();return
+        packages=getattr(self,'project_packages',None)
+        if packages is not None and packages.before_close():
+            event.ignore();return
+        auto = getattr(self, 'project_auto', None)
+        if auto is not None and auto.before_close():
+            event.ignore()
+            return
         if self._sync_worker is not None and self._sync_worker.isRunning():
+            if auto is not None:
+                auto.resume()
+            if packages is not None:packages.resume()
             event.ignore()
             QMessageBox.information(self, "GitHub同期中", "通信が完了してからアプリを閉じてください。")
             return
-        if not getattr(self, '_exit_confirmed', False):
-            choice = QMessageBox.question(
-                self, "Test Labを終了",
-                "Test Labを終了しますか？\n\n"
-                "画面上の未保存の入力内容は保存されません。\n"
-                "保存済みの実験記録はローカルに残ります。\n"
-                "実行中のGazebo試験は停止してから終了します。",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        choice = QMessageBox.Yes if getattr(self, "_exit_confirmed", False) else QMessageBox.question(
+            self, "Test Labを終了",
+            "Test Labを終了しますか？\n\n"
+            "画面上の未保存の入力内容は保存されません。\n"
+            "保存済みの実験記録はローカルに残ります。",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if choice != QMessageBox.Yes:
+            if auto is not None:
+                auto.resume()
+            if packages is not None:packages.resume()
+            event.ignore()
+            return
+        self._exit_confirmed = True
+        detached = getattr(self, "detached_tab_manager", None)
+        if detached is not None and not detached.close_all():
+            if auto is not None:
+                auto.resume()
+            if packages is not None:
+                packages.resume()
+            self._exit_confirmed = False
+            event.ignore()
+            QMessageBox.warning(
+                self,
+                "終了できません",
+                "別ウィンドウを元のタブへ戻せませんでした。"
             )
-            if choice != QMessageBox.Yes:
-                event.ignore()
-                return
-            self._exit_confirmed = True
+            return
+
         active_simulations = [tab for tab in (self.camera_sim_tab, getattr(self, "mission_sim_tab", None),
                                            getattr(self, "takezaki_field_tab", None))
                               if tab is not None and tab.active()]
@@ -785,7 +887,7 @@ class TestLab(QMainWindow):
         super().closeEvent(event)
 
     def export_table(self):
-        path, _ = QFileDialog.getSaveFileName(self, "集計CSVの保存先", str(Path.home()/"cansat-experiment-summary.csv"), "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, "集計CSVの保存先", export_path("cansat-experiment-summary.csv"), "CSV (*.csv)")
         if not path: return
         try:
             n = export_csv(Path(path))
@@ -797,60 +899,100 @@ class TestLab(QMainWindow):
         tab = QWidget(); self.tabs.addTab(tab, "使い方・Arduinoとの接続")
         layout = QVBoxLayout(tab)
         text = QPlainTextEdit(); text.setReadOnly(True)
-        text.setPlainText("""【役割分担】
-・Arduino IDEの実機プログラムは担当者が開発します。
-・このアプリは統合ROS 2/RViz2シミュレーターとは別物です。
-・この版では、仮想IMU/BME280の参考判定、CSVログ解析、実験記録の集約を提供します。
-・.inoをそのまま読み込んで実行する機能は、まだありません。
+        text.setPlainText("""【CanSat Simulation の目的】
+このアプリはCanSat開発の実験・検証・解析・記録を支援するツールです。
+実験前の仮想試験、ログの確認、実験記録の保存と比較を行います。
 
-【試験の流れ】
-1. 参考判定を試したい場合は「着地検知シミュレーション」で条件を選びます。
-2. 「参考アルゴリズムで実行」を押し、グラフ・結果を確認します。
-3. 保存すると、条件・判定時刻・入力トレースCSVが記録されます。
-4. Arduino担当者の実験は「実験記録」で「実機・外部試験を登録」を選び、コード版とログを記入します。
-5. チームに送る結果を選び、共有ZIPを出力します。
-6. 集約担当者は共有ZIPを取り込み、CSVで全結果を出力します。
+【重要：実機検証との違い】
+・仮想試験のPASSは、実機での成功を保証しません。
+・多くの仮想試験は単純化したモデルや仮想メッセージを使用します。
+・ROS 2/RViz2/Gazeboとの統合シミュレーションとは別の機能です。
+・本アプリの仮想通信は、実際のCAN/TWELITE通信品質を測定しません。
+・.ino全体やESP32-S3のハードウェア依存機能を、そのままPCで実行できるわけではありません。
 
-【GitHub共有（v2）】
-・Ubuntuで gh auth login 済みであることを確認してください。
-・「接続確認」で CanSat-INO/INO の参照権限を確認します。
-・記録行を選んで「選択結果をGitHubに送信」→ 内容確認 → 送信します。
-・他メンバーの実験は「チーム結果をGitHubから取得」で取り込みます。
-・保存先は非公開リポジトリ CanSat-INO/INO の main ブランチです。
-・個々の実験を experiments/records/ID.json に独立して保存します。
-・添付は experiments/attachments/ID/ 配下に保存します（1ファイル900KB以内）。
-・ローカル記録は ~/cansat_module_lab_data に残り、既存IDは上書きしません。
-・GitHub同期は手動実行であり、操作しない限りアップロードしません。
-・ソースコードのGit操作やGitHub Projectsの更新はしません。
+【基本的な実験の進め方】
+1. 目的に合った機能を「機能一覧」から開きます。
+2. 実機を使用する場合は、担当者がArduino IDEやPlatformIOで準備します。
+3. センサー・着地・モーターなどを個別に試験します。
+4. 実験結果をCSVなどで記録し、必要な項目を確認します。
+5. 「実験記録・コード版管理（v16）」に試験結果を登録します。
+6. 必要に応じてログ比較やチーム共有を行います。
 
-【Arduino/外部CSVログ解析（v4）】
-・対応するCSVを取り込み、着地検知と接地の正解時刻を比較します。
-・解析結果は実験台帳に保存し、従来どおりGitHubへ手動共有できます。
-ファイル名例: landing_run_003.csv
-列名: time_ms,imu_z_mps2,pressure_pa,landing_detected
-単位: ミリ秒, m/s^2, Pa, 0または1
+【センサーデータの確認】
+「センサー実験・ログ解析」では、CSVの読み込み、グラフ表示、
+基本統計やデータ品質の確認を行えます。
+CSVの列名・単位・時刻の形式を確認してください。
+グラフが表示されたことだけでは、測定の正しさは保証されません。
 
-【C++着地判定のホストPC試験（v4 第2段階）】
-・Arduinoの判定部分を分離した信頼できるC++ファイル(.cpp)をg++で実行します。
-・CSVのIMU値をC++に入力し、得られた判定を接地時刻と比較します。
-・Arduino/ESP32のハードウェア依存APIや.ino全体の実行には対応しません。
-・コードはPCで実行されるため、信頼できるファイルのみ選択してください。
+【着地検知・個別試験】
+「着地検知シミュレーション」などでは参考モデルを試せます。
+着地検知の閾値や判定条件を変えて結果を比較できます。
+実際のセンサー特性や機体の安全性は別途検証してください。
 
-【記録すること】
-モジュール名、試験ケース、担当者、コード版/Git commit、期待する動作、
-実測結果、成功/失敗、ログ。実際のマイコンの試験と仮想参考モデルを混同しないでください。
+【Main・CAM・Driveの仮想通信】
+「3モジュール・仮想CAN」では仮想メッセージの送受信、
+欠落、タイムアウト、状態遷移を確認できます。
+「C++モジュール連携」「異常分析」なども利用できます。
+ここでの成功・失敗は、仮想条件に基づく評価です。
 
-【ファイルの保存先】
-~/cansat_module_lab_data/records.json
-~/cansat_module_lab_data/attachments/
+【PC用C++コードの検証】
+「Main・CAM・Drive C++個別試験」や
+「Main・CAM・Drive C++実コード検証」などを利用できます。
+ホストPCで実行可能なC++コードを対象とする機能です。
+実機のArduino/ESP32環境とは動作条件が異なります。
+実行するコードは内容を理解した信頼できるものに限ってください。
 
-【次期拡張】
-実機依存部を分離したArduino C++判定ロジックの仮想実行、
-シリアルログのリアルタイム受信などを追加します。
+【フェーズ別・通信条件の検証】
+「フェーズ別ミッション・仮想試験（v17）」では、
+着地から目標への接近までの仮想的な状態遷移を確認します。
+「Main・CAM・Drive 仮想通信検証（v18）」では、
+仮想通信の遅延・欠落・ACKなどの条件を確認します。
+どちらも実機の動作保証を目的とするものではありません。
 
-【注意】
-共有ZIPおよびGitHubの実験記録は実験データです。実行形式のコードを自動実行しません。
-個人情報・秘密情報が含まれるログは、共有前に内容を確認してください。""")
+【ログの比較】
+「実験管理・仮想ログ比較（v19）」では、
+実験CSVと参考CSVの時系列を比較できます。
+比較する信号の物理量・単位を必ず確認してください。
+MAEやRMSEが小さいだけでは、実機の合格判定にはなりません。
+
+【実験ワークフロー（v20）】
+「共通基盤・実験ワークフロー（v20）」は、
+CSV確認、解析、記録、比較への入口です。
+作業メモやCSVの場所などを下書きとして保存できます。
+下書きJSONと実験記録、CSV本体は区別してください。
+
+【実験記録・コード版管理（v16）】
+実験名、対象機能、担当者、コード版、使用機器、
+期待する動作、観測結果、手動評価などを記録します。
+必要に応じてログCSVやコードファイルを添付できます。
+成功・失敗は実際の観測結果を踏まえて判断してください。
+保存済み記録を削除・共有・復元する場合は対象を確認してください。
+
+【品質チェック（v21）】
+「共通基盤・全体品質チェック（v21）」では、
+実験台帳、共有ZIP、インストール構成、
+サンプルCSVなどを点検できます。
+点検結果のOKはファイル整合性などの確認であり、
+機体や実験の安全性を保証しません。
+
+【GitHub共有】
+共有先・ブランチ・公開範囲を事前に確認してください。
+送信対象と添付資料に機密情報がないか確認してください。
+Publicリポジトリに送信した内容は公開される可能性があります。
+自動共有の設定状態もプロジェクトごとに確認してください。
+GitHubから参加したことと、公開送信への同意は別です。
+既存の実験記録やコード版を上書きしないよう注意してください。
+
+【よくある確認事項】
+・CSVの時刻が秒かミリ秒か
+・センサー値の単位と列名が正しいか
+・実験で使用したコード版を記録したか
+・仮想データと実測データを区別したか
+・共有前に送信先とファイル内容を確認したか
+
+【最後に】
+このアプリは開発・検証を支援するためのツールです。
+最終的な性能や安全性は、実機での測定・確認が必要です。""")
         layout.addWidget(text)
 
 
@@ -858,12 +1000,19 @@ def main():
     import gc
 
     app = QApplication([])
-    window = TestLab()
+    if "--project" in sys.argv or "--legacy" in sys.argv:
+        from project_shell import install_project_shell
+        window = TestLab()
+        install_project_shell(window)
+    else:
+        from project_hub import ProjectHub
+        app.setQuitOnLastWindowClosed(False)
+        window = ProjectHub(Path(__file__).resolve())
 
     # Qt終了時にウィンドウの削除を予約する
     app.aboutToQuit.connect(window.deleteLater)
 
-    window.show()
+    window.showMaximized()
 
     result = app.exec()
 

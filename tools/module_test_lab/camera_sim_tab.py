@@ -14,6 +14,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
     QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
+from simulation_runs import mark_run, filter_rows
 from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results,results_csv,ros_environment
 
 
@@ -60,11 +61,16 @@ class CameraSimTab(QWidget):
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);layout.addWidget(hint)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
-        self.table=QTableWidget(0,6);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','位置RMSE (m)'])
+        self.table=QTableWidget(0,7);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','位置RMSE (m)','プロジェクト'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
         history=QHBoxLayout()
+        self.all_results=QComboBox()
+        self.all_results.addItem('現在のプロジェクト',False)
+        self.all_results.addItem('全プロジェクト・未分類',True)
+        self.all_results.currentIndexChanged.connect(self.refresh)
+        history.addWidget(self.all_results)
         for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
         layout.addLayout(history)
@@ -115,6 +121,7 @@ class CameraSimTab(QWidget):
         try:
             folder=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
             config_path,checked=save_config(self.collect(),folder)
+            mark_run(folder, "stereo")
             self.runtime=folder
             (folder/'lab-request.json').write_text(json.dumps({'kind':'experiment' if experiment else 'interactive',
                 'wall_timeout_s':self.timeout_minutes.value()*60 if experiment else None},indent=2),encoding='utf-8')
@@ -179,9 +186,9 @@ class CameraSimTab(QWidget):
         except (OSError,ValueError):pass
 
     def refresh(self):
-        self.rows=list_results();self.table.setRowCount(len(self.rows))
+        self.rows=filter_rows(list_results(), self.all_results.currentData());self.table.setRowCount(len(self.rows))
         for i,row in enumerate(self.rows):
-            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m']]
+            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m'],row['project_id'] or '未分類']
             for j,value in enumerate(values):self.table.setItem(i,j,QTableWidgetItem('' if value is None else str(value)))
 
     def open_result(self):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from project_store import export_path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -16,7 +17,7 @@ from v21_quality_core import (
 from v20_workflow_core import inspect_csv
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = Path.home() / 'cansat_module_lab_data'
+from records import DATA_DIR
 
 
 class QualityV21Tab(QWidget):
@@ -26,8 +27,8 @@ class QualityV21Tab(QWidget):
         super().__init__(parent)
         self.findings: list[Finding] = []
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 12, 18, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setSpacing(4)
 
         title = QLabel('v21｜全体品質チェック・安定化')
         title.setStyleSheet('font-size: 22px; font-weight: 800; color: #143B74;')
@@ -120,7 +121,7 @@ class QualityV21Tab(QWidget):
     def save_report(self):
         if not self.findings:
             return
-        path, _ = QFileDialog.getSaveFileName(self, '点検結果を保存', 'cansat_v21_quality_report.json', 'JSON (*.json)')
+        path, _ = QFileDialog.getSaveFileName(self, '点検結果を保存', export_path('cansat_v21_quality_report.json'), 'JSON (*.json)')
         if not path:
             return
         p = Path(path)
