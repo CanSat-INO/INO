@@ -21,7 +21,7 @@ RUNNER = (
 def running(pid):
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     return stat.rsplit(") ", 1)[1][0] not in ("Z", "X")
 
