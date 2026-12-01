@@ -42,6 +42,13 @@ def results(package=PACKAGE):
                          'folder':str(path.parent)})
         except (OSError, ValueError, KeyError, AttributeError):
             continue
+    from simulation_runs import MANIFEST
+    listed = {row['folder'] for row in rows}
+    for path in root.glob('*/'+MANIFEST):
+        folder = str(path.parent)
+        if path.resolve().is_relative_to(root) and folder not in listed:
+            rows.append({'name':path.parent.name,'kind':'','state':'起動ログあり・評価未確定',
+                         'controller':'','landing_speed_mps':None,'folder':folder})
     return sorted(rows,key=lambda r:r['name'],reverse=True)
 
 def csv_results(rows):

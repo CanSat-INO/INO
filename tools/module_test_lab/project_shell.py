@@ -1,7 +1,7 @@
 """Purpose-based project dashboard over the existing real Test Lab screens."""
 from __future__ import annotations
 import os
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QTimer
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QGridLayout, QGroupBox, QLabel, QPushButton, QScrollArea
 import project_store as store
 import records
@@ -206,8 +206,21 @@ def install_project_shell(window):
     heading.setText('CanSat Simulation')
     info = window.findChild(QLabel, 'moduleLabSubtitle')
     info.setTextFormat(Qt.PlainText)
-    info.setText('プロジェクト：' + title + ' ｜ ローカル試験・ROS/Gazebo・任意GitHub共有'
-                 + (' ｜ 確認用・一時データ' if os.environ.get('CANSAT_LAB_PREVIEW') == '1' else ''))
+    def update_connection_status():
+        sim_active = any(tab.active() for tab in (
+            window.camera_sim_tab, window.mission_sim_tab, window.takezaki_field_tab))
+        auto = getattr(window, 'project_auto', None)
+        network_busy = getattr(window, '_sync_worker', None) is not None or (
+            auto is not None and getattr(auto, 'worker', None) is not None)
+        info.setText('プロジェクト：' + title
+                     + (' ｜ ROS/Gazebo試験中' if sim_active else ' ｜ シミュレーション待機')
+                     + (' ｜ GitHub通信中' if network_busy else ' ｜ GitHub通信なし')
+                     + (' ｜ 確認用・一時データ' if os.environ.get('CANSAT_LAB_PREVIEW') == '1' else ''))
+
+    connection_status = QTimer(window)
+    connection_status.timeout.connect(update_connection_status)
+    connection_status.start(1000)
+    update_connection_status()
     info.setWordWrap(True)
     switch = QPushButton('プロジェクト切替')
     switch.setObjectName('projectSwitch')

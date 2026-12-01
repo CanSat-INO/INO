@@ -232,7 +232,7 @@ def import_bundle(bundle_path: Path) -> dict:
                     conflicts += 1
                 continue
             target = project_store._safe_chain(ATTACHMENTS_DIR / rid)
-            if target.exists():
+            if target.exists() and (not target.is_dir() or any(target.iterdir())):
                 raise ValueError("既存の添付フォルダーを保護するため取り込みを中止しました。")
             stage = Path(scratch) / rid
             stage.mkdir()
@@ -250,19 +250,26 @@ def import_bundle(bundle_path: Path) -> dict:
                         digest.hexdigest() != item.get("sha256")):
                     raise ValueError("Attachment checksum or size mismatch")
             staged.append((record, stage, target))
-        created = []
+        created_dirs = []
+        created_files = []
         try:
             for _, stage, target in staged:
-                target.mkdir()  # Exclusive reservation, including an existing empty directory.
-                created.append(target)
+                if not target.exists():
+                    target.mkdir()
+                    created_dirs.append(target)
+                target = project_store._safe_chain(target)
                 for source in stage.iterdir():
-                    with source.open("rb") as incoming, (target / source.name).open("xb") as output:
+                    dest = target / source.name
+                    with source.open("rb") as incoming, dest.open("xb") as output:
+                        created_files.append(dest)
                         shutil.copyfileobj(incoming, output, 1024 * 1024)
             if staged:
                 save_records(existing + [record for record, _, _ in staged])
         except BaseException:
-            for target in reversed(created):
-                shutil.rmtree(target)
+            for dest in reversed(created_files):
+                dest.unlink()
+            for target in reversed(created_dirs):
+                target.rmdir()
             raise
     return {"added": len(staged), "skipped": skipped, "conflicts": conflicts}
 

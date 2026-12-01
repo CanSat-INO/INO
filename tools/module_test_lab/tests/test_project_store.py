@@ -146,6 +146,10 @@ sys.path.insert(0, "tests")
 import records,github_sync
 from test_github_sync import FakeGitHub
 s=FakeGitHub()
+from project_auto_core import ProjectAPI
+api=ProjectAPI(s.repo,s.branch)
+api._api=s._api
+s._project_api=lambda:api
 foreign=records.new_record(scenario="Foreign")
 foreign["project_id"]="f"*32
 mine=records.new_record(scenario="Mine")

@@ -62,6 +62,13 @@ def list_results(package=PACKAGE):
                          'moving_captures':data.get('captures_during_motion'),
                          'stereo_skew_s':data.get('median_stereo_skew_s')})
         except (OSError,ValueError,TypeError):continue
+    from simulation_runs import MANIFEST
+    listed = {row['folder'] for row in rows}
+    for path in root.glob('*/'+MANIFEST):
+        folder = str(path.parent)
+        if path.resolve().is_relative_to(root) and folder not in listed:
+            rows.append({'folder':folder,'name':path.parent.name,'mode':'',
+                         'status':'起動ログあり・評価未確定','pairs':None,'samples':None,'rmse_m':None})
     return sorted(rows,key=lambda x:x['name'],reverse=True)
 
 
