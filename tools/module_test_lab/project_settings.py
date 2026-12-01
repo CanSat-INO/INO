@@ -32,7 +32,7 @@ def path(project_id):
 
 def read(project_id):
     target=path(project_id)
-    result={'format':'cansat-auto-settings-1','enabled':False,'repository':'','branch':'main','shared_root':''}
+    result={'format':'cansat-auto-settings-1','enabled':False,'repository':'','branch':'main','shared_root':'','public_write_consent':None}
     if not target.exists():return result
     if target.stat().st_size>16*1024:raise ValueError('共有設定が大きすぎます。')
     value=json.loads(target.read_text(encoding='utf-8'))
@@ -71,6 +71,45 @@ def current_destination():
 
 def same_destination(first,second):
     return first[0].lower()==second[0].lower() and first[1]==second[1]
+
+
+
+def public_consent_matches(project_id, repository, branch):
+    repository, branch = destination(repository, branch)
+    value = read(project_id)
+    return value.get('public_write_consent') == {
+        'project_id': project_id,
+        'repository': repository,
+        'branch': branch,
+        'scope': 'project_metadata_records_attachments',
+        'acknowledged': True,
+    }
+
+
+def grant_public_consent(project_id, repository, branch):
+    repository, branch = destination(repository, branch)
+    value = read(project_id)
+    if not same_destination(
+        (value['repository'], value['branch']),
+        (repository, branch)
+    ):
+        raise ValueError('同意する共有先と設定が一致しません。')
+
+    value['public_write_consent'] = {
+        'project_id': project_id,
+        'repository': repository,
+        'branch': branch,
+        'scope': 'project_metadata_records_attachments',
+        'acknowledged': True,
+    }
+    store.atomic_json(path(project_id), value)
+
+
+def revoke_public_consent(project_id):
+    value = read(project_id)
+    value['public_write_consent'] = None
+    value['enabled'] = False
+    store.atomic_json(path(project_id), value)
 
 
 def set_enabled(project_id,value):

@@ -33,10 +33,12 @@ class ShareStatusTests(unittest.TestCase):
     def test_archived_repository_is_not_claimed_to_be_writable(self):
         result=check_destination(API(repo={'private':True,'archived':True,'permissions':{'push':True}}))
         self.assertFalse(result['can_write']);self.assertIn('アーカイブ',connection_text(result))
-    def test_public_repository_is_blocked_before_requesting_branch(self):
-        api=API(repo={'private':False})
-        with self.assertRaises(SetupIssue) as caught:check_destination(api)
-        self.assertEqual(caught.exception.reason,'public');self.assertEqual(len(api.calls),1)
+    def test_public_repository_connection_is_read_only(self):
+        api=API(repo={'private':False,'permissions':{'push':True}})
+        result=check_destination(api)
+        self.assertEqual(result['visibility'],'Public')
+        self.assertEqual([m for m,p in api.calls],['GET','GET'])
+        self.assertIn('公開リポジトリ',connection_text(result))
     def test_repository_and_branch_missing_have_separate_actions(self):
         api=API();api.repository=None
         with self.assertRaises(SetupIssue) as caught:check_destination(api)

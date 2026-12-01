@@ -75,6 +75,7 @@ class AutoGuiTests(unittest.TestCase):
         incoming=self.records.new_record(scenario='Incoming saved run')
         class API:
             def __init__(self,**kwargs):pass
+            def _check_project_visibility(inner, *, writing):return True
             def cycle(inner,*args):
                 return {'cache':{},'confirmed':{},'sent':0,'conflicts':[], 'blocked':{},
                         'received':[(incoming,{})],'metadata_differs':False}
@@ -90,6 +91,7 @@ class AutoGuiTests(unittest.TestCase):
         original=self.records.add_record(self.records.new_record(scenario='Local pending'))
         class API:
             def __init__(self,**kwargs):pass
+            def _check_project_visibility(inner, *, writing):return True
             def cycle(inner,*args):raise self.core.SyncError('offline test')
         with patch.object(self.gui,'message',return_value=QMessageBox.Yes),patch.object(self.gui.core,'ProjectAPI',API):
             self.checkbox.setChecked(True);self.wait_done(self.controller)
@@ -99,6 +101,7 @@ class AutoGuiTests(unittest.TestCase):
     def test_close_waits_for_worker_and_cancelled_close_keeps_window(self):
         class API:
             def __init__(inner,cancelled,**kwargs):inner.cancelled=cancelled
+            def _check_project_visibility(inner, *, writing):return True
             def cycle(inner,*args):
                 while not inner.cancelled():QThread.msleep(10)
                 raise self.core.Cancelled('stopped')
@@ -122,7 +125,7 @@ class AutoGuiTests(unittest.TestCase):
                 hub.catalog.source={'repository':'club/data','branch':'main','enabled':False}
                 # Feed an authenticated network response without real network.
                 hub.catalog.checkbox.blockSignals(True);hub.catalog.checkbox.setChecked(True);hub.catalog.checkbox.blockSignals(False)
-                hub.catalog.joined_catalog({'projects':[doc],'cache':{}})
+                hub.catalog.joined_catalog({'projects':[doc],'cache':{},'private':True})
                 hub.catalog.items.setCurrentRow(0)
                 with patch.object(self.gui,'message',return_value=QMessageBox.Yes),patch.object(hub,'launch') as launch:
                     hub.catalog.join_project()
@@ -132,6 +135,46 @@ class AutoGuiTests(unittest.TestCase):
             finally:
                 hub.catalog.checkbox.blockSignals(True);hub.catalog.checkbox.setChecked(False);hub.catalog.checkbox.blockSignals(False)
                 hub.catalog.background.timer.stop();hub.hide();hub.deleteLater();self.app.processEvents()
+
+    def test_public_join_requires_separate_sync_consent(self):
+        from project_hub import ProjectHub
+        foreign=self.store.create_project('Public project','INO')
+        doc=self.core.document(foreign)
+        member_root=self.home/'member-public'/'cansat_module_lab_data'
+        with patch.object(self.store,'base_dir',return_value=member_root):
+            hub=ProjectHub(Path(__file__).resolve().parents[1]/'app.py')
+            try:
+                hub.show()
+                self.app.processEvents()
+                hub.catalog.source={
+                    'repository':'club/data',
+                    'branch':'main',
+                    'enabled':False,
+                }
+                hub.catalog.checkbox.blockSignals(True)
+                hub.catalog.checkbox.setChecked(True)
+                hub.catalog.checkbox.blockSignals(False)
+                hub.catalog.joined_catalog({
+                    'projects':[doc],
+                    'cache':{},
+                    'private':False,
+                })
+                hub.catalog.items.setCurrentRow(0)
+                with patch.object(
+                    self.gui,'message',return_value=QMessageBox.Yes
+                ), patch.object(hub,'launch') as launch:
+                    hub.catalog.join_project()
+                    launch.assert_called_once_with(foreign.id)
+                self.assertFalse(self.core.enabled(foreign.id))
+            finally:
+                hub.catalog.checkbox.blockSignals(True)
+                hub.catalog.checkbox.setChecked(False)
+                hub.catalog.checkbox.blockSignals(False)
+                hub.catalog.background.timer.stop()
+                hub.hide()
+                hub.deleteLater()
+                self.app.processEvents()
+
     def test_cancel_catalog_join_does_not_register_or_enable(self):
         from project_hub import ProjectHub
         doc=self.core.document(self.project)
@@ -146,6 +189,85 @@ class AutoGuiTests(unittest.TestCase):
                 self.assertFalse(member_root.exists())
             finally:
                 hub.catalog.background.timer.stop();hub.hide();hub.deleteLater();self.app.processEvents()
+
+
+
+    def test_public_gui_consent_enables_autoshare(self):
+        import project_settings as settings
+
+        class API:
+            def __init__(self, **kwargs):
+                pass
+
+            def _check_project_visibility(self, *, writing):
+                return False
+
+        with (
+            patch.object(
+                self.gui, 'message',
+                return_value=QMessageBox.Yes
+            ) as dialogs,
+            patch.object(self.gui.core, 'ProjectAPI', API),
+            patch.object(self.controller, 'tick')
+        ):
+            self.checkbox.setChecked(True)
+            self.wait_done(self.controller)
+
+        self.assertTrue(self.checkbox.isChecked())
+        self.assertTrue(self.core.enabled(self.project.id))
+        self.assertTrue(settings.public_consent_matches(
+            self.project.id, 'club/data', 'main'
+        ))
+        self.assertEqual(dialogs.call_count, 2)
+        self.assertIn('Public', str(dialogs.call_args_list[1]))
+
+    def test_public_gui_rejected_consent_stays_off(self):
+        import project_settings as settings
+
+        class API:
+            def __init__(self, **kwargs):
+                pass
+
+            def _check_project_visibility(self, *, writing):
+                return False
+
+        with (
+            patch.object(
+                self.gui, 'message',
+                side_effect=[
+                    QMessageBox.Yes,
+                    QMessageBox.No
+                ]
+            ),
+            patch.object(self.gui.core, 'ProjectAPI', API),
+            patch.object(self.controller, 'tick')
+        ):
+            self.checkbox.setChecked(True)
+            self.wait_done(self.controller)
+
+        self.assertFalse(self.checkbox.isChecked())
+        self.assertFalse(self.core.enabled(self.project.id))
+        self.assertFalse(settings.public_consent_matches(
+            self.project.id, 'club/data', 'main'
+        ))
+
+    def test_destination_change_during_check_stays_off(self):
+        import project_settings as settings
+
+        self.controller.pending_destination = (
+            'club/data', 'main'
+        )
+        settings.save(
+            self.project.id, 'club/next', 'main'
+        )
+
+        with patch.object(self.gui, 'message') as dialogs:
+            self.controller._visibility_checked(False)
+            dialogs.assert_not_called()
+
+        self.assertFalse(self.checkbox.isChecked())
+        self.assertFalse(self.core.enabled(self.project.id))
+        self.assertIn('変更', self.status.text())
 
 
 if __name__=='__main__':unittest.main()

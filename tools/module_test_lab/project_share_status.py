@@ -32,7 +32,7 @@ def check_destination(api):
     repo=api._api('GET',f'repos/{api.repo}',allow_404=True)
     if repo is None:raise SetupIssue('repository')
     if not isinstance(repo,dict):raise SetupIssue('response')
-    if repo.get('private') is not True:raise SetupIssue('public')
+    if type(repo.get('private')) is not bool:raise SetupIssue('response')
     branch=api._api('GET',f'repos/{api.repo}/branches/{quote(api.branch,safe="")}',allow_404=True)
     if branch is None:raise SetupIssue('branch')
     if not isinstance(branch,dict) or branch.get('name')!=api.branch:raise SetupIssue('response')
@@ -43,15 +43,33 @@ def check_destination(api):
         elif permissions.get('push') is False:can_write=False
     archived=repo.get('archived') is True or repo.get('disabled') is True
     if archived:can_write=False
-    return {'repository':api.repo,'branch':api.branch,'can_read':True,'can_write':can_write,'read_only_repository':archived}
+    return {'repository':api.repo,'branch':api.branch,'can_read':True,'can_write':can_write,'read_only_repository':archived,'visibility':('Private' if repo['private'] else 'Public')}
 
 
 def connection_text(result):
-    write=result['can_write']
-    if result.get('read_only_repository'):return '参照できますが、このリポジトリはアーカイブ等で書込みできない状態です。班の担当者に保存先を確認してください。'
-    if write is True:return '接続確認済み：参照できます。GitHubが書込み権限ありと報告しています。\n実験データの送信は行っていません。保護ルールによって実際の書込みが制限される場合があります。'
-    if write is False:return '接続確認済み：参照できます。実験を送信する書込み権限はありません。\n結果を送る場合は、班の担当者に書込み権限を確認してください。'
-    return '接続確認済み：参照できます。書込み権限はこの応答では確認できません。\n送信する場合は、班の担当者に書込み権限を確認してください。'
+    prefix = ''
+    if result.get('visibility') == 'Public':
+        prefix = (
+            '公開リポジトリ（Public）です。'
+            '実験記録の送信には別途公開同意が必要です。\n'
+        )
+    write = result['can_write']
+    if result.get('read_only_repository'):
+        return prefix + '参照できますが、このリポジトリはアーカイブ等で書込みできない状態です。'
+    if write is True:
+        return prefix + (
+            '接続確認済み：参照できます。GitHubが書込み権限ありと報告しています。\n'
+            '実験データの送信は行っていません。'
+        )
+    if write is False:
+        return prefix + (
+            '接続確認済み：参照できます。実験を送信する書込み権限はありません。\n'
+            '結果を送る場合は担当者に権限を確認してください。'
+        )
+    return prefix + (
+        '接続確認済み：参照できます。書込み権限はこの応答では確認できません。\n'
+        '送信する場合は担当者に権限を確認してください。'
+    )
 
 
 def summarize(signatures,confirmed,*,enabled,busy=False,checked=False,problem=None,blocked=(),conflicts=()):

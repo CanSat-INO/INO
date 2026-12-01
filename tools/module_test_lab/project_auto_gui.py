@@ -95,6 +95,17 @@ class ProjectController(Background):
                   'ZIPは確認・復元を選ぶまでこのPCへ展開しません。同一IDの変更や削除は他PCへ反映しません。\n\n有効にしますか？')
             if message(self.host,'自動共有を有効にする',text,confirm=True)!=QMessageBox.Yes:
                 self.checkbox.blockSignals(True);self.checkbox.setChecked(False);self.checkbox.blockSignals(False);return
+            self.checkbox.blockSignals(True)
+            self.checkbox.setChecked(False)
+            self.checkbox.blockSignals(False)
+            self.button.setEnabled(False)
+            self.status.setText('共有先の公開状態を確認しています。')
+            self.pending_destination = (repo, branch)
+            self.run_job(
+                lambda api: api._check_project_visibility(writing=False),
+                self._visibility_checked
+            )
+            return
         try:core.set_enabled(self.project_id,value)
         except (ValueError,OSError) as exc:
             self.checkbox.blockSignals(True);self.checkbox.setChecked(not value);self.checkbox.blockSignals(False)
@@ -107,12 +118,92 @@ class ProjectController(Background):
         else:
             self.last_signature=None;self.last_attempt=0;self.tick()
         self.state_changed.emit()
+    def _visibility_checked(self, private):
+        if self.closing:
+            return
+        expected = getattr(self, 'pending_destination', None)
+        self.pending_destination = None
+        try:
+            if expected is None or not settings.same_destination(
+                self.destination(), expected
+            ):
+                raise ValueError(
+                    '確認中に共有先が変更されました。自動共有はOFFのままです。'
+                )
+        except (ValueError, OSError) as exc:
+            self.status.setText(str(exc))
+            return
+        if type(private) is not bool:
+            self.failed(core.SyncError('GitHubの公開状態を確認できません。'))
+            return
+        if not private:
+            try:
+                repo, branch = self.destination()
+                project = store.read_project(self.project_id)
+                disclosure = (
+                    f'【Publicリポジトリへの公開同意】\\n'
+                    f'プロジェクト：{project.name}\\n'
+                    f'送信先：{repo}\\n'
+                    f'ブランチ：{branch}\\n\\n'
+                    '以下の情報をGitHub上に公開します。\\n'
+                    '・プロジェクト情報（名称・年度・班・担当者など）\\n'
+                    '・保存済みおよび今後の実験記録\\n'
+                    '・GitHubに保存する添付ファイル\\n'
+                    '・大容量ZIPの参照情報（ZIP本体は別の共有先）\\n\\n'
+                    'Publicでは、これらの情報をインターネット上の'
+                    '誰でも閲覧できる可能性があります。\\n'
+                    '同意後は自動共有が継続します。\\n'
+                    '共有先を変更した場合は再確認が必要です。\\n\\n'
+                    '公開することに同意しますか？'
+                )
+                disclosure = disclosure.replace('\\n', '\n')
+                if message(
+                    self.host, '公開内容と送信先の確認',
+                    disclosure, confirm=True
+                ) != QMessageBox.Yes:
+                    self.status.setText(
+                        'Publicへの公開は許可されていません。自動共有OFFです。'
+                    )
+                    return
+                settings.grant_public_consent(
+                    self.project_id, repo, branch
+                )
+            except (ValueError, OSError) as exc:
+                message(
+                    self.host, '公開同意を保存できません',
+                    str(exc), warning=True
+                )
+                return
+
+        try:
+            core.set_enabled(self.project_id, True)
+        except (ValueError, OSError) as exc:
+            message(
+                self.host, '自動共有を開始できません',
+                str(exc), warning=True
+            )
+            return
+
+        self.checkbox.blockSignals(True)
+        self.checkbox.setChecked(True)
+        self.checkbox.blockSignals(False)
+        self.button.setEnabled(True)
+        self.last_problem = None
+        self.last_signature = None
+        self.last_attempt = 0
+        self.status.setText(
+            '自動共有ON：GitHubへの同期を確認します。'
+        )
+        self.state_changed.emit()
+
     def reset_confirmation(self):
         self.cache={};self.confirmed={};self.last_signature=None
         self.last_problem=None;self.blocked={};self.conflicts=set();self.has_synced=False;self.last_success=None
         self.state_changed.emit()
     def finished(self):
         super().finished()
+        if self.checkbox.isChecked() and not self.closing:
+            self.tick()
         self.state_changed.emit()
     def manual_allowed(self):
         return not self.checkbox.isChecked() and self.worker is None
@@ -198,7 +289,7 @@ class AutoPanel(QGroupBox):
 class CatalogPanel(QGroupBox):
     def __init__(self,host):
         super().__init__('班のリンクから参加')
-        self.host=host;self.docs={};self.cache={};self.last_attempt=0
+        self.host=host;self.docs={};self.cache={};self.last_attempt=0;self.repository_is_private=None
         try:self.source=settings.catalog()
         except (ValueError,OSError):self.source={'repository':'','branch':'main','enabled':False}
         layout=QVBoxLayout(self)
@@ -245,7 +336,7 @@ class CatalogPanel(QGroupBox):
             repo,branch=settings.destination(self.repository.text(),self.branch.text())
             settings.catalog(False,repository=repo,branch=branch,enabled=False)
             self.source=settings.catalog();self.checkbox.setChecked(False)
-            self.docs={};self.cache={};self.items.clear();self.join.setEnabled(False)
+            self.docs={};self.cache={};self.items.clear();self.join.setEnabled(False);self.repository_is_private=None
             self.status.setText(f'共有先：{repo} / {branch}')
             return True
         except (ValueError,OSError) as exc:
@@ -268,6 +359,7 @@ class CatalogPanel(QGroupBox):
             self.status.setText('一覧の自動更新は停止中です。「プロジェクトを探す」で再確認できます。')
     def joined_catalog(self,result):
         if not self.checkbox.isChecked() or self.background.closing:return
+        self.repository_is_private=result.get('private') is True
         self.cache=result['cache'];selected=self.items.currentItem()
         selected_id=selected.data(Qt.UserRole) if selected else None
         self.items.clear();self.docs={}
@@ -282,7 +374,10 @@ class CatalogPanel(QGroupBox):
         item=self.items.currentItem()
         if item is None:return
         doc=self.docs[item.data(Qt.UserRole)];p=project_share.validate(doc)
-        text=(f'「{p["name"]}」に参加し、このPCで自動共有を有効にして開きます。\n'
+        share_mode = ('自動共有を有効にして開きます。'
+                      if self.repository_is_private is True
+                      else '自動共有OFFで登録します。公開への送信は別途同意が必要です。')
+        text=(f'「{p["name"]}」に参加します。{share_mode}\n'
               f'共有先: {self.source["repository"]} / {self.source["branch"]}\n'
               f'年度・班: {p.get("year","未設定")} {p.get("team","")}\n担当者: {p["owner"] or "未入力"}\nID: {p["id"]}\n'
               '受信した記録と、このプロジェクトに保存済み・今後保存する記録や添付をGitHubで共有します。\n'
@@ -297,7 +392,8 @@ class CatalogPanel(QGroupBox):
                 raise ValueError('同じIDのプロジェクトが別のGitHub共有先に登録済みです。ホームの共有設定から確認してください。')
             result=project_share.register(doc)
             settings.save(result.project.id,repo,branch,previous['shared_root'] if previous else '')
-            core.set_enabled(result.project.id,True)
+            if self.repository_is_private is True:
+                core.set_enabled(result.project.id,True)
             self.host.reload();self.host.launch(result.project.id)
         except (OSError,ValueError) as exc:message(self.host,'参加できません',str(exc),warning=True)
 

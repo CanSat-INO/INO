@@ -105,6 +105,24 @@ class ProjectAPI(GitHubSync):
         self.cancelled=cancelled
         self.last_write=0.0
 
+    def _check_project_visibility(self, *, writing, project_id=None):
+        info = self._api('GET', f'repos/{self.repo}')
+        if not isinstance(info, dict) or type(info.get('private')) is not bool:
+            raise SyncError('GitHubの公開設定を確認できません。同期を停止しました。')
+        private = info['private']
+        if writing and not private:
+            try:
+                approved = bool(project_id) and project_settings.public_consent_matches(
+                    project_id, self.repo, self.branch
+                )
+            except (ValueError, OSError):
+                approved = False
+            if not approved:
+                raise SyncError(
+                    'Publicへの送信には公開内容と送信先への明示同意が必要です。'
+                )
+        return private
+
     def _api(self, method, endpoint, data=None, *, allow_404=False):
         if self.cancelled():
             raise Cancelled('同期を停止しました。保存済みデータはPC内に残っています。')
@@ -181,7 +199,7 @@ class ProjectAPI(GitHubSync):
         return items
 
     def catalog(self, cache=None):
-        self._require_private_repository()
+        private=self._check_project_visibility(writing=False)
         cache=cache or {};new={};result=[]
         entries=self.listing(REMOTE)
         if len(entries)>100:raise SyncError('プロジェクトが100件を超えています。一覧の管理方式を確認してください。')
@@ -198,7 +216,7 @@ class ProjectAPI(GitHubSync):
                 metadata=project_share.validate(doc)
                 if metadata['id']!=pid:raise SyncError('共有一覧のプロジェクトIDが一致しません。')
             new[pid]=(entry.get('sha'),doc);result.append(doc)
-        return {'projects':result,'cache':new}
+        return {'projects':result,'cache':new,'private':private}
 
     def cycle(self,doc,local,attachment_root,deleted,cache=None,shared_root=""):
         project_id=project_share.validate(doc)['id']
@@ -206,7 +224,7 @@ class ProjectAPI(GitHubSync):
             raise SyncError('ローカル台帳のIDを確認してください。')
         if len({r['id'] for r in local})!=len(local):raise SyncError('ローカル台帳に重複IDがあります。')
         root=f'{REMOTE}/{project_id}'
-        self._require_private_repository()
+        self._check_project_visibility(writing=True,project_id=project_id)
         raw=self._get_file(root+'/project.json')
         if raw is None:
             self._put_new_file(root+'/project.json',
