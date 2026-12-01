@@ -1,0 +1,8 @@
+{
+  "id": "ino",
+  "descent_config": "ros2_ws/src/ino_mission_sim/config/firmware/descent.yaml",
+  "gnss_origin": [30.4, 130.9, 0.0],
+  "imu_accel_range_mps2": 156.9064,
+  "imu_gyro_range_radps": 34.9066,
+  "sea_level_pressure_pa": 101325.0
+}
