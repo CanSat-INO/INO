@@ -25,7 +25,7 @@ inline bool metadata(std::istream& in, ino::SampleMeta& meta) {
     return true;
 }
 
-inline int runMain() {
+inline int runMain(std::ostream& response = std::cout) {
     MainScaffold controller;
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -54,9 +54,10 @@ inline int runMain() {
         gnss.fix = gnss.meta.valid;
         // Virtual confirmations remain false. Requests are observed, never executed.
         const auto output = controller.update(inputs, dt);
-        std::cout << static_cast<int>(output.state) << ' ' << output.deploy.has_value() << ' '
-                  << output.drive.enable << ' ' << static_cast<int>(output.diagnostic) << std::endl;
+        response << static_cast<int>(output.state) << ' ' << output.deploy.has_value() << ' '
+                  << output.drive.enable << ' ' << static_cast<int>(output.diagnostic) << '\n';
     }
-    return 0;
+    response.flush();
+    return response ? 0 : 2;
 }
 }
