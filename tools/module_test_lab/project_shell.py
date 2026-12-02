@@ -48,6 +48,15 @@ class ProjectDashboard(QWidget):
             settings=QPushButton('共有設定（年度・班／GitHub／ZIPの場所）…')
             settings.setObjectName('projectStorageSettings');settings.clicked.connect(lambda:configure(host))
             root.addWidget(settings)
+
+            # Manage extensions for the active project only.
+            from project_extension_manager_install import (
+                install_extension_manager_action,
+            )
+            install_extension_manager_action(
+                host, root, store.active_id()
+            )
+
             public_consent = QPushButton('Public共有への同意…')
             public_consent.clicked.connect(self.confirm_public_consent)
             root.addWidget(public_consent)
@@ -261,6 +270,11 @@ def install_project_shell(window):
     nav.tabs_page = tabs_page
     nav.stack.addWidget(tabs_page)
     apply_space_theme(window)
+
+    # Keep the existing pages; add project navigation around them.
+    from project_sidebar_install import install_project_sidebar
+    install_project_sidebar(window)
+
     nav.show_home()
     window.statusBar().showMessage('保存先：' + str(records.DATA_DIR) + ' ｜ プロジェクト切替時は未保存入力を確認してください')
 
