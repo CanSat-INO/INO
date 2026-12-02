@@ -1,12 +1,16 @@
 import csv
 import json
+import hashlib
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from run import CASES, collect_replies, controller_build, evaluate, prepare, scenario, tick_rows
+from tools.module_test_lab.trial_contract import TrialRun
 
 
 class Trials(unittest.TestCase):
@@ -212,6 +216,113 @@ private:
                 self.assertIsNotNone(event["delay_s"])
             self.assertFalse(result["requests"])
             self.assertTrue((out / "timeseries.png").read_bytes().startswith(b"\x89PNG"))
+
+
+class RunLifecycle(unittest.TestCase):
+    cli = Path(__file__).with_name("run.py")
+
+    def short_scenario(self, folder, name="short", **changes):
+        cfg = scenario("crane")
+        cfg["duration_s"] = .04
+        cfg["release"].pop("lifts")
+        cfg["release"]["time_s"] = None
+        cfg.update(changes)
+        path = folder / (name + ".json")
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return path
+
+    def test_preflight_rejects_later_bad_condition_before_build(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            good = self.short_scenario(folder)
+            bad = self.short_scenario(folder, "bad", faults={"imu": {"noise_std": [1, 2]}})
+            out = folder / "run"
+            proc = subprocess.run([sys.executable, str(self.cli), "--controller", "sdk", "--scenario", str(good),
+                                   "--scenario", str(bad), "--progress-jsonl", "--out", str(out)],
+                                  text=True, capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            lines = [TrialRun.from_json(line) for line in proc.stdout.splitlines()]
+            self.assertEqual([line.state for line in lines], ["preparing", "failed"])
+            self.assertEqual(lines[-1].finished_trials, 0)
+            self.assertIn("noise_std", lines[-1].reason)
+            self.assertFalse((out / "build.log").exists())
+            self.assertEqual(TrialRun.from_json((out / "trial-run.json").read_text()), lines[-1])
+
+    def test_compiler_failure_preserves_build_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            header = folder / "broken.hpp"
+            header.write_text("#error Intentional compiler failure", encoding="utf-8")
+            out = folder / "run"
+            proc = subprocess.run([sys.executable, str(self.cli), "--controller", str(header),
+                                   "--scenario", str(self.short_scenario(folder)), "--out", str(out)],
+                                  text=True, capture_output=True, timeout=30)
+            self.assertEqual(proc.returncode, 2)
+            run = TrialRun.from_json((out / "trial-run.json").read_text())
+            self.assertEqual(run.state, "failed")
+            self.assertIn("build.log", {item.path for item in run.artifacts})
+            self.assertIn("Intentional compiler failure", (out / "build.log").read_text())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process group verification")
+    def test_cancel_worker_group_preserves_completed_batch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            worker = folder / "controller"
+            ready = folder / "worker-ready"
+            pid_file = folder / "descendant-pid"
+            worker.write_text(f"""#!{sys.executable}
+from pathlib import Path
+import signal
+import subprocess
+import sys
+out = Path(sys.argv[2])
+ready = Path({str(ready)!r})
+if ready.exists():
+    marker = Path({str(pid_file)!r})
+    child = subprocess.Popen([sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
+    marker.write_text(str(child.pid))
+    print("worker waiting", flush=True)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    child.wait()
+else:
+    ready.touch()
+    out.write_text("1 0 0 0\n" * len(sys.stdin.readlines()))
+""", encoding="utf-8")
+            worker.chmod(0o755)
+            (folder / "controller.json").write_text(json.dumps(
+                {"binary_sha256": hashlib.sha256(worker.read_bytes()).hexdigest(), "worker_protocol": 2}))
+            out = folder / "run"
+            cancel_file = folder / "cancel"
+            cmd = [sys.executable, str(self.cli), "--worker", str(worker), "--seed", "14", "--seed", "18",
+                   "--scenario", str(self.short_scenario(folder)), "--out", str(out),
+                   "--project-id", "a" * 32, "--progress-jsonl", "--cancel-file", str(cancel_file)]
+            with (folder / "progress.jsonl").open("w+") as progress, subprocess.Popen(
+                    cmd, stdout=progress, stderr=subprocess.PIPE, text=True) as proc:
+                deadline = time.monotonic() + 15
+                try:
+                    while not pid_file.exists() and proc.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.02)
+                finally:
+                    cancel_file.touch()
+                    _, stderr = proc.communicate(timeout=10)
+                progress.seek(0)
+                stdout = progress.read()
+            self.assertTrue(pid_file.exists(), f"second trial worker was never started: {stderr}")
+            self.assertEqual(proc.returncode, 130, stderr)
+            lines = [TrialRun.from_json(line) for line in stdout.splitlines()]
+            self.assertEqual([line.state for line in lines], ["preparing", "running", "running", "cancelled"])
+            run = lines[-1]
+            self.assertEqual(run.project_id, "a" * 32)
+            self.assertEqual(run.finished_trials, 1)
+            self.assertEqual(len(json.loads((out / "summary.json").read_text())["trials"]), 1)
+            self.assertTrue((out / "trial-0001/result.json").is_file())
+            self.assertFalse((out / "trial-0002").exists())
+            self.assertIn(".incomplete-trial/controller.stdout.log", {item.path for item in run.artifacts})
+            self.assertTrue((out / ".incomplete-trial/controller.stdout.log").is_file())
+            status = Path("/proc") / pid_file.read_text() / "stat"
+            if status.exists():
+                # An orphan zombie can await reaping by the host's init.
+                self.assertEqual(status.read_text().split(") ", 1)[1].split()[0], "Z")
 
 
 if __name__ == "__main__":
