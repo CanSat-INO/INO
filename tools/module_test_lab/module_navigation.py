@@ -191,6 +191,8 @@ class ModuleNavigation(QWidget):
 
     SEARCH_DELAY_MS = 350
 
+    pageChanged = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._ready = False
@@ -691,6 +693,7 @@ class ModuleNavigation(QWidget):
         self.stack.setCurrentWidget(getattr(self, "tabs_page", self.tabs))
         self._last_page = index
         self._update_header(index)
+        self.pageChanged.emit()
 
     def show_home(self):
         if hasattr(self, "project_home"):
@@ -699,6 +702,7 @@ class ModuleNavigation(QWidget):
             self.page_title.setText("プロジェクト概要")
             self.page_title.setStyleSheet("color: #DCEBF7; font-weight: 600;")
             self.category_badge.setVisible(False)
+            self.pageChanged.emit()
             return
         # Navigation and filtering must not disturb native IME composition.
         if not self.search.composing:
@@ -707,12 +711,14 @@ class ModuleNavigation(QWidget):
         self.page_title.setText('ホーム')
         self.page_title.setStyleSheet('font-weight: 700; color: #DCEBF7; font-size: 15px;')
         self.category_badge.setVisible(False)
+        self.pageChanged.emit()
 
     def show_all_features(self):
         self.rebuild_home()
         self.stack.setCurrentWidget(self.home)
         self.page_title.setText("すべての機能")
         self.category_badge.setVisible(False)
+        self.pageChanged.emit()
 
     def show_menu(self):
         menu = QMenu(self)
