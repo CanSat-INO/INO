@@ -59,3 +59,37 @@ def test_rejects_wrong_schema_invalid_seed_and_settings():
     doc["inputs"][0]["settings"]["bad"] = float("nan")
     with pytest.raises(ValueError):
         TrialRun.from_json(json.dumps(doc))
+
+
+def test_settings_are_deeply_immutable_and_round_trip():
+    original = {"stages": [{"levels": [1, 2]}]}
+    trial = TrialInput("ino", "crane", "plane", "numerical", "sdk", "nominal", 27, original)
+    original["stages"][0]["levels"].append(3)
+    with pytest.raises(TypeError):
+        trial.settings["new"] = 1
+    with pytest.raises(TypeError):
+        trial.settings["stages"][0]["levels"] = ()
+    with pytest.raises(TypeError):
+        trial.settings["stages"][0]["levels"][0] = 9
+    run = TrialRun("id", None, (trial,))
+    assert json.loads(run.to_json())["inputs"][0]["settings"] == {"stages": [{"levels": [1, 2]}]}
+    assert TrialRun.from_json(run.to_json()) == run
+
+
+@pytest.mark.parametrize("state", ["failed", "cancelled", "running"])
+def test_preparing_cannot_credit_completed_trials(state):
+    run = TrialRun("id", None, (input_for("numerical"),))
+    with pytest.raises(ValueError, match="preparing"):
+        run.update(state, finished_trials=1, reason="interrupted" if state != "running" else None)
+
+
+def test_registered_artifacts_are_append_only():
+    result = Artifact("result", "trial-0001/result.json")
+    summary = Artifact("summary", "summary.json")
+    run = TrialRun("id", None, (input_for("numerical"),)).update("running", artifacts=(result,))
+    unchanged = run.update("running", artifacts=())
+    assert unchanged.artifacts == (result,)
+    completed = unchanged.update("completed", finished_trials=1, artifacts=(summary, result))
+    assert completed.artifacts == (result, summary)
+    with pytest.raises(ValueError, match="kind"):
+        run.update("running", artifacts=(Artifact("log", result.path),))

@@ -1,8 +1,10 @@
 """Versioned run envelope shared by CLI and Lab without GUI or simulator imports."""
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 import json
 from pathlib import PurePosixPath, PureWindowsPath
+from types import MappingProxyType
 
 SCHEMA = "cansat.trial.run"
 VERSION = 1
@@ -22,6 +24,27 @@ def require_text(value, label):
         raise ValueError(f"{label}: expected non-empty text")
 
 
+def freeze_json(value):
+    if isinstance(value, Mapping):
+        if not all(isinstance(key, str) for key in value):
+            raise ValueError("settings: expected string keys")
+        return MappingProxyType({key: freeze_json(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(freeze_json(item) for item in value)
+    if value is None or type(value) in (str, bool, int, float):
+        json.dumps(value, allow_nan=False)
+        return value
+    raise ValueError("settings: expected JSON values")
+
+
+def thaw_json(value):
+    if isinstance(value, Mapping):
+        return {key: thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [thaw_json(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class TrialInput:
     vehicle_profile: str
@@ -31,20 +54,16 @@ class TrialInput:
     controller: str
     scenario: str
     seed: int
-    settings: dict = field(default_factory=dict)
+    settings: Mapping = field(default_factory=dict)
 
     def __post_init__(self):
         for key in ("vehicle_profile", "release", "field", "backend", "controller", "scenario"):
             require_text(getattr(self, key), key)
         if type(self.seed) is not int or not 0 <= self.seed < 2**64:
             raise ValueError("seed: expected an unsigned 64-bit integer")
-        if not isinstance(self.settings, dict):
+        if not isinstance(self.settings, Mapping):
             raise ValueError("settings: expected a JSON object")
-        # Preserve only portable JSON values and isolate the input from the caller's dict.
-        settings = json.loads(json.dumps(self.settings, allow_nan=False))
-        if settings != self.settings:
-            raise ValueError("settings: expected JSON values with string keys")
-        object.__setattr__(self, "settings", settings)
+        object.__setattr__(self, "settings", freeze_json(self.settings))
 
 
 @dataclass(frozen=True)
@@ -118,12 +137,25 @@ class TrialRun:
         count = self.finished_trials if finished_trials is None else finished_trials
         if type(count) is not int or count < self.finished_trials:
             raise ValueError("run progress cannot decrease")
+        if self.state == "preparing" and count != 0:
+            raise ValueError("preparing run cannot register finished trials")
+        if artifacts is not None:
+            incoming = replace(self, artifacts=artifacts).artifacts
+            retained = {item.path: item for item in self.artifacts}
+            for item in incoming:
+                if item.path in retained and retained[item.path] != item:
+                    raise ValueError("completed artifact kind cannot change")
+                retained[item.path] = item
+            artifacts = tuple(retained.values())
         return replace(self, state=state, finished_trials=count, reason=reason,
                        artifacts=self.artifacts if artifacts is None else artifacts,
                        versions=self.versions if versions is None else versions)
 
     def to_json(self):
-        return json.dumps({"schema": SCHEMA, "version": VERSION, **asdict(self)},
+        inputs = [{**vars(item), "settings": thaw_json(item.settings)} for item in self.inputs]
+        document = {**vars(self), "inputs": inputs, "artifacts": [asdict(item) for item in self.artifacts],
+                    "versions": asdict(self.versions)}
+        return json.dumps({"schema": SCHEMA, "version": VERSION, **document},
                           ensure_ascii=False, allow_nan=False) + "\n"
 
     @classmethod
