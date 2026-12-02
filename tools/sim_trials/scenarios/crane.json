@@ -1,0 +1,11 @@
+{
+  "profile": "ino",
+  "backend": "numerical",
+  "field": {"kind": "plane", "ground_z_m": 0.0},
+  "release": {"kind": "crane", "time_s": 2.0, "height_m": 30.0, "sway_m": 0.08, "sway_hz": 0.8},
+  "duration_s": 18.0,
+  "control_period_ms": 20,
+  "contact": {"enabled": true, "restitution": 0.18, "settle_s": 2.0, "ring_m": 0.008},
+  "states": {"descent_detected": "DESCENT", "landing_candidate": "LANDING_CHECK", "landing_confirmed": "SEPARATION"},
+  "faults": {}
+}

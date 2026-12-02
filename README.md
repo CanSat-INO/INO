@@ -106,3 +106,5 @@ ros2 launch ino_bringup development.launch.py
 ## INØ SDK v1.0
 
 Main・Drive・CameraのC++17担当Templateと常駐仮想Adapterの手順は [SDK開発ガイド](docs/setup/INO_SDK.md) を参照。
+
+GUIなしの落下・着地検知試験は [高速数値試験CLI](tools/sim_trials/README.md) を参照。

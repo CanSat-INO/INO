@@ -1,5 +1,5 @@
 // Host-only worker. One controller instance per role and one output per tick.
-#include "MainScaffold.h"
+#include "../../tools/sim_trials/controllers/numerical_main.hpp"
 #include "CameraScaffold.h"
 #include "DriveScaffold.h"
 #include "ino/safety.hpp"
@@ -472,6 +472,7 @@ private:
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "numerical-main") return ino_trial::runMain();
     if (argc != 3) return 2;
     const std::string role = argv[1], mode = argv[2];
     if ((role != "main" && role != "drive" && role != "camera") ||
