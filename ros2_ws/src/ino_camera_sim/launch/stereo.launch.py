@@ -21,6 +21,7 @@ def launch_nodes(context):
     get=lambda key:LaunchConfiguration(key).perform(context)
     cfg=load(get('config'))
     if get('capture_mode'):cfg['capture']['mode']=get('capture_mode')
+    if get('stereo_max_disparity'):cfg['stereo']['max_disparity']=int(get('stereo_max_disparity'))
     # Revalidate overrides before creating a world.
     import yaml
     out=Path(get('runtime')) if get('runtime') else ROOT/'logs'/f'manual-{datetime.datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}'
@@ -54,12 +55,12 @@ def launch_nodes(context):
     if slam:
         nodes.append(ExecuteProcess(cmd=['python3',str(ROOT/'tools/slam_display.py'),'--output',str(out/'slam-status.json'),'--config',str(out/'effective.yaml'),'--ros-args','-p','use_sim_time:=true'],output='screen'))
         remaps=[('rgbd_image','/capture/rgbd_image')]
-        nodes.append(Node(package='rtabmap_odom',executable='stereo_odometry',parameters=[sim,{'frame_id':'base_link','odom_frame_id':'odom','subscribe_rgbd':True,'approx_sync':False,'qos':1,'Odom/ResetCountdown':'0','Stereo/MaxDisparity':get('stereo_max_disparity')}],remappings=remaps,output='screen'))
+        nodes.append(Node(package='rtabmap_odom',executable='stereo_odometry',parameters=[sim,{'frame_id':'base_link','odom_frame_id':'odom','subscribe_rgbd':True,'approx_sync':False,'qos':1,'Odom/ResetCountdown':'0','Stereo/MaxDisparity':str(cfg['stereo']['max_disparity'])}],remappings=remaps,output='screen'))
         database=get('database') or str(out/'map.db')
-        nodes.append(Node(package='rtabmap_slam',executable='rtabmap',parameters=[sim,{'frame_id':'base_link','subscribe_rgbd':True,'subscribe_stereo':False,'subscribe_depth':False,'subscribe_rgb':False,'approx_sync':False,'qos_image':1,'qos_camera_info':1,'database_path':database,'Rtabmap/DetectionRate':'2.0','Grid/Sensor':'1','Grid/RangeMax':'8.0','Stereo/MaxDisparity':get('stereo_max_disparity')}],remappings=remaps,output='screen'))
+        nodes.append(Node(package='rtabmap_slam',executable='rtabmap',parameters=[sim,{'frame_id':'base_link','subscribe_rgbd':True,'subscribe_stereo':False,'subscribe_depth':False,'subscribe_rgb':False,'approx_sync':False,'qos_image':1,'qos_camera_info':1,'database_path':database,'Rtabmap/DetectionRate':'2.0','Grid/Sensor':'1','Grid/RangeMax':'8.0','Stereo/MaxDisparity':str(cfg['stereo']['max_disparity'])}],remappings=remaps,output='screen'))
     if rviz:nodes.append(Node(package='rviz2',executable='rviz2',arguments=['-d',str(ROOT/'config/stereo.rviz')],parameters=[sim]))
     return nodes
 
 def generate_launch_description():
-    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':'128'}
+    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':''}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=launch_nodes)])

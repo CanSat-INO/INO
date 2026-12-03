@@ -40,6 +40,21 @@ class CameraBridgeTests(unittest.TestCase):
             (logs/'link').symlink_to(outside,target_is_directory=True)
             self.assertEqual(list_results(root),[])
 
+    def test_legacy_settings_gain_disparity_default_and_new_value_round_trips(self):
+        from camera_bridge import save_config
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            legacy=folder/'legacy.json'
+            legacy.write_text(json.dumps({'camera': {'baseline_m': .04}}))
+            config=load_config(legacy)
+            self.assertEqual(config['stereo']['max_disparity'],128)
+            config['stereo']['max_disparity']=192
+            path,checked=save_config(config,folder/'run')
+            self.assertEqual(checked['stereo']['max_disparity'],192)
+            self.assertEqual(load_config(path)['stereo']['max_disparity'],192)
+            config['stereo']['max_disparity']=123
+            with self.assertRaises(ValueError):save_config(config,folder/'invalid')
+
     def test_csv_has_no_local_folder_path(self):
         rows=[{'name':'sample','mode':'continuous','status':'未完了','pairs':2,'samples':0,'fraction':0,'rmse_m':None,'moving_captures':1,'stereo_skew_s':0,'folder':'/private/path'}]
         raw=results_csv(rows);self.assertNotIn('/private',raw)
