@@ -25,6 +25,11 @@ class CameraBridgeTests(unittest.TestCase):
             self.assertIn('要確認',rows[0]['status'])
             result['matched_samples']=20;(folder/'result.json').write_text(json.dumps(result))
             self.assertIn('目安を満たす',list_results(root)[0]['status'])
+            result.update(tracking_valid_fraction=.2,observed_ground_grid_area_m2=.4,cloud_points=140,final_pose_age_s=5)
+            (folder/'result.json').write_text(json.dumps(result))
+            row=list_results(root)[0]
+            self.assertIn('追跡喪失',row['status'])
+            self.assertEqual((row['ground_area_m2'],row['cloud_points'],row['pose_age_s']),(.4,140,5))
             result['completed']=False;(folder/'result.json').write_text(json.dumps(result))
             self.assertEqual(list_results(root)[0]['status'],'未完了')
 

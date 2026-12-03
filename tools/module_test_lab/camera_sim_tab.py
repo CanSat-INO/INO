@@ -84,10 +84,11 @@ class CameraSimTab(QWidget):
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);layout.addWidget(hint)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
-        self.table=QTableWidget(0,7);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','位置RMSE (m)','プロジェクト'])
+        self.table=QTableWidget(0,11);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
+        metrics_note=QLabel('地面セル面積は点群が存在した範囲の指標です。位置RMSEはオドメトリの値です。');metrics_note.setWordWrap(True);layout.addWidget(metrics_note)
         history=QHBoxLayout()
         self.all_results=QComboBox()
         self.all_results.addItem('現在のプロジェクト',False)
@@ -226,7 +227,7 @@ class CameraSimTab(QWidget):
     def refresh(self):
         self.rows=filter_rows(list_results(), self.all_results.currentData());self.table.setRowCount(len(self.rows))
         for i,row in enumerate(self.rows):
-            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m'],row['project_id'] or '未分類']
+            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],row.get('fraction'),f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
             for j,value in enumerate(values):self.table.setItem(i,j,QTableWidgetItem('' if value is None else str(value)))
 
     def open_result(self):

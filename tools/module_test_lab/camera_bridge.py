@@ -55,10 +55,19 @@ def list_results(package=PACKAGE):
             adequate=(isinstance(samples,(int,float)) and samples>=10 and
                       isinstance(fraction,(int,float)) and fraction>=.8 and
                       isinstance(age,(int,float)) and 0<=age<=3)
-            status=('完了・追跡継続の目安を満たす' if adequate else '完了・追跡は要確認') if data['completed'] else '未完了'
+            if not data['completed']:
+                status='未完了'
+            elif not isinstance(samples,(int,float)) or samples<10:
+                status='完了・標本不足（要確認）'
+            elif not isinstance(fraction,(int,float)) or fraction<.8 or not isinstance(age,(int,float)) or age<0 or age>3:
+                status='完了・追跡喪失または遅延（要確認）'
+            else:
+                status='完了・追跡継続の目安を満たす'
             rows.append({'folder':str(path.parent),'name':path.parent.name,'mode':data.get('mode',''),
                          'status':status,'pairs':data.get('image_pairs',0),'samples':samples,
                          'fraction':fraction,'rmse_m':data.get('position_rmse_m'),
+                         'ground_area_m2':data.get('observed_ground_grid_area_m2'),
+                         'cloud_points':data.get('cloud_points'), 'pose_age_s':age,
                          'moving_captures':data.get('captures_during_motion'),
                          'stereo_skew_s':data.get('median_stereo_skew_s')})
         except (OSError,ValueError,TypeError):continue
@@ -74,6 +83,6 @@ def list_results(package=PACKAGE):
 
 def results_csv(rows):
     stream=io.StringIO(newline='')
-    fields=['name','mode','status','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s','project_id']
+    fields=['name','mode','status','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s','ground_area_m2','cloud_points','pose_age_s','project_id']
     writer=csv.DictWriter(stream,fieldnames=fields,extrasaction='ignore');writer.writeheader();writer.writerows(rows)
     return stream.getvalue()
