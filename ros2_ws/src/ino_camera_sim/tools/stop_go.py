@@ -21,6 +21,11 @@ class StopGo:
         self.last_now = now
         if self.failed or self.index >= len(self.schedule):
             return 0., 0.
+        if (truth_time is None or not math.isfinite(truth_time) or
+                not 0 <= now - truth_time <= .5 or not math.isfinite(linear_speed) or
+                not math.isfinite(angular_speed)):
+            self.failed = 'odometry unavailable or stale'
+            return 0., 0.
         if self.started_at is None:
             self.started_at = now
         seconds, linear, angular = self.schedule[self.index]

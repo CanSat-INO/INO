@@ -55,6 +55,7 @@ bash scripts/test-module.sh camera
 ## 共通の確認
 
 - ベンチと外部端末は同じ `ROS_DOMAIN_ID` を使い、外部端末では `source scripts/sim-environment.sh` と `ino_sim_wait` を実行します。
+- ビルドで `Clock skew detected` が出た場合は結果を確定せず、WSLとホストの時刻を確認してから再ビルドします。時刻異常はZenohの通信にも影響する場合があります。
 - `NotImplemented` は担当コードの未実装状態です。接続Exampleと担当コードの結果を区別します。
 - 試験終了時はCtrl+Cで停止し、結果ディレクトリの `module-events.jsonl`、ログ、画像を確認します。停止できない場合は再起動前に実行中の自分のプロセスを確認します。
 - 詳しい入力、利用可能な状態、期限切れ・センサー途絶時の停止条件は [SDK開発ガイド](INO_SDK.md) と [担当者別試験](MODULE_BENCH.md) にあります。
