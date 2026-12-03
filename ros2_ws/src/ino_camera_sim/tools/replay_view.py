@@ -1,5 +1,6 @@
 """Keep RViz and a saved-cloud publisher together in an owned session."""
 import argparse
+import os
 import signal
 import subprocess
 import sys
@@ -35,7 +36,11 @@ with tempfile.TemporaryDirectory(prefix='ino-cloud-view-') as temp:
         if args.frame:
             command.extend(('--frame', args.frame))
         processes.append(subprocess.Popen(command))
-        processes.append(subprocess.Popen(['rviz2', '-d', str(config_path)]))
+        rviz_env = os.environ.copy()
+        # Ogre's GLX window requires X11 when running under WSLg.
+        if Path('/mnt/wslg').is_dir() and rviz_env.get('DISPLAY'):
+            rviz_env['QT_QPA_PLATFORM'] = 'xcb'
+        processes.append(subprocess.Popen(['rviz2', '-d', str(config_path)], env=rviz_env))
         while all(process.poll() is None for process in processes):
             try:
                 processes[0].wait(timeout=.5)
