@@ -37,6 +37,14 @@ class CameraPanelTests(unittest.TestCase):
         self.tab.obstacles['cones'].setPlainText('broken')
         with self.assertRaises(ValueError):self.tab.collect()
 
+    def test_comparison_graph_renders_with_missing_and_valid_metrics(self):
+        self.tab.chart.rows=[{'name':'valid','rmse_m':.2}, {'name':'missing','rmse_m':None}]
+        self.tab.chart.metric_key='rmse_m'
+        self.tab.resize(1280,1000)
+        self.tab.show()
+        self.app.processEvents()
+        self.assertFalse(self.tab.chart.grab().isNull())
+
     def test_not_ready_until_config_is_loaded(self):
         self.assertFalse(self.tab.start_button.isEnabled())
         self.assertFalse(self.tab.test_button.isEnabled())

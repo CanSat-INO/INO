@@ -22,13 +22,13 @@ from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results
 class ComparisonBars(QWidget):
     """Bar chart of measured values; absent data has no bar."""
     def __init__(self,parent=None):
-        super().__init__(parent);self.rows=[];self.metric='rmse_m';self.setMinimumHeight(150)
+        super().__init__(parent);self.rows=[];self.metric_key='rmse_m';self.setMinimumHeight(150)
 
     def paintEvent(self,_event):
         painter=QPainter(self);painter.fillRect(self.rect(),QColor('#f5f7fa'))
         points=[]
         for row in self.rows:
-            value=row.get(self.metric)
+            value=row.get(self.metric_key)
             if isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(value) and value>=0:
                 points.append((row['name'],float(value)))
         if not points:
@@ -322,7 +322,7 @@ class CameraSimTab(QWidget):
 
     def update_chart(self,*_):
         if not hasattr(self,'chart'):return
-        self.chart.metric=self.chart_metric.currentData()
+        self.chart.metric_key=self.chart_metric.currentData()
         self.chart.rows=[self.table.item(i,0).data(Qt.ItemDataRole.UserRole) for i in range(self.table.rowCount()) if self.table.item(i,0)]
         self.chart.update()
 
