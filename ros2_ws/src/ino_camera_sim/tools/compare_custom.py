@@ -89,9 +89,10 @@ def main():
         summary['cases'].append({'index': index, 'changes': change, 'folder': folder.name,
                                  'exit_code': child.returncode, 'result': metrics})
         save(args.out / 'summary.json', summary)
-    summary['state'] = 'cancelled' if stopping else 'completed'
+    failed = any(c['exit_code'] != 0 for c in summary['cases'])
+    summary['state'] = 'cancelled' if stopping else 'failed' if failed else 'completed'
     save(args.out / 'summary.json', summary)
-    return 130 if stopping else (1 if any(c['exit_code'] != 0 for c in summary['cases']) else 0)
+    return 130 if stopping else (1 if failed else 0)
 
 
 if __name__ == '__main__':

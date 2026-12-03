@@ -39,7 +39,7 @@ def filter_rows(rows, show_all):
     result = []
     for row in rows:
         try:
-            owner = run_owner(Path(row["folder"]))
+            owner = run_owner(Path(row.get("owner_folder", row["folder"])))
         except (OSError, KeyError, ValueError):
             continue
         if show_all or owner == project_store.active_id():
