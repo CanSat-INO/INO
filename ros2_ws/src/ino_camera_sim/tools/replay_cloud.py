@@ -24,6 +24,7 @@ def main():
     points, frame = load_cloud(args.cloud, args.frame)
     import rclpy
     from rclpy.node import Node
+    from rclpy.executors import ExternalShutdownException
     from rclpy.qos import DurabilityPolicy, QoSProfile
     from sensor_msgs.msg import PointCloud2
     from sensor_msgs_py import point_cloud2
@@ -39,6 +40,8 @@ def main():
             message.header.stamp = node.get_clock().now().to_msg()
             publisher.publish(message)
             rclpy.spin_once(node, timeout_sec=1.)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
