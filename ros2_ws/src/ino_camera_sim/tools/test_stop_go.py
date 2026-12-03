@@ -22,6 +22,13 @@ class StopGoTests(unittest.TestCase):
         route.tick(7.,2,7.,0,0,(5.5,6.5))
         self.assertTrue(route.completed)
 
+    def test_stale_odometry_stops_motion(self):
+        route=StopGo([(5.,.04,0.)], 'continuous')
+        self.assertEqual(route.tick(1.,0,1.,0,0),(.04,0.))
+        self.assertEqual(route.tick(2.,0,1.,0,0),(0.,0.))
+        self.assertEqual(route.failed,'odometry unavailable or stale')
+        self.assertEqual(route.tick(2.1,0,2.1,0,0),(0.,0.))
+
     def test_timeout_and_clock_fault_stop(self):
         route=StopGo([(0.,0.,0.)], 'sequential', stop_timeout_s=1.)
         route.tick(0,0,0,0,0)
