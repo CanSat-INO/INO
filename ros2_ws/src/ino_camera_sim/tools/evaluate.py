@@ -69,6 +69,7 @@ def main():
     def mapped(m):
         cloud[:]=[point_cloud2.read_points_numpy(m,field_names=['x','y','z'],skip_nans=True).copy()]
         stats['cloud_points']=m.width*m.height
+        stats['cloud_frame_id']=m.header.frame_id
     stats={'cloud_points':0,'invalid_odom':0}
     delays=[]
     def odom(m):
@@ -165,7 +166,7 @@ def main():
         stats['observed_ground_grid_area_m2']=len(np.unique(np.floor(ground[:,:2]/.1),axis=0))*.01
         stats['ground_roi_area_m2']=12.0
         stats['points_in_cone_regions']=[int(np.sum(((xyz[:,0]-x)**2+(xyz[:,1]-y)**2<(cfg['world']['cone_base_m']*.6)**2)&(xyz[:,2]>.05)&(xyz[:,2]<cfg['world']['cone_height_m']+.1))) for x,y in cfg['world']['cones']]
-        np.savez_compressed(dest/'cloud.npz',xyz=xyz)
+        np.savez_compressed(dest/'cloud.npz',xyz=xyz,frame_id=stats['cloud_frame_id'])
     if rows:stats['final_pose_age_s']=max(0,truth[-1][0]-rows[-1][0])
     stats['tracking_valid_fraction']=len(estimates)/(len(estimates)+stats['invalid_odom']) if estimates or stats['invalid_odom'] else 0
     with (dest/'trajectory.csv').open('w',newline='') as f:
