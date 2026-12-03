@@ -19,6 +19,7 @@ from rtabmap_msgs.msg import RGBDImage, MapData
 from cv_bridge import CvBridge
 import cv2
 from design_config import load
+from stop_go import StopGo
 from geometry_msgs.msg import Twist
 
 def stamp(m):
@@ -77,7 +78,13 @@ def main():
         else:
             estimates.append(pose(m))
             delays.append(n.get_clock().now().nanoseconds/1e9-stamp(m))
-    subs=[n.create_subscription(Odometry,'/ground_truth/odom',lambda m:truth.append(pose(m)),qos_profile_sensor_data),n.create_subscription(Odometry,'/odom',odom,qos_profile_sensor_data),n.create_subscription(PointCloud2,'/cloud_map',mapped,qos_profile_sensor_data),n.create_subscription(RGBDImage,'/capture/rgbd_image',paired,10),n.create_subscription(MapData,'/mapData',lambda m:link_types.update(link.type for link in m.graph.links),10)]
+    motion = {'stamp': None, 'linear': float('inf'), 'angular': float('inf')}
+    def truth_odom(message):
+        truth.append(pose(message))
+        linear, angular = message.twist.twist.linear, message.twist.twist.angular
+        motion.update(stamp=stamp(message), linear=math.sqrt(linear.x**2+linear.y**2+linear.z**2),
+                      angular=math.sqrt(angular.x**2+angular.y**2+angular.z**2))
+    subs=[n.create_subscription(Odometry,'/ground_truth/odom',truth_odom,qos_profile_sensor_data),n.create_subscription(Odometry,'/odom',odom,qos_profile_sensor_data),n.create_subscription(PointCloud2,'/cloud_map',mapped,qos_profile_sensor_data),n.create_subscription(RGBDImage,'/capture/rgbd_image',paired,10),n.create_subscription(MapData,'/mapData',lambda m:link_types.update(link.type for link in m.graph.links),10)]
     for side in images:
         subs.append(n.create_subscription(Image,f'/capture/{side}/image',lambda m,s=side:images[s].append(stamp(m)),10))
     pub=n.create_publisher(Twist,'/cmd_vel',10)
@@ -85,6 +92,7 @@ def main():
     deadline=time.monotonic()+max(100,duration*2+45)
     if args.wall_timeout:deadline=time.monotonic()+args.wall_timeout
     completed=False
+    sequencer=StopGo(schedule,args.mode)
     try:
         while time.monotonic()<deadline:
             rclpy.spin_once(n,timeout_sec=.03)
@@ -93,10 +101,13 @@ def main():
                 start=now
             elapsed=0 if start is None else now-start
             cmd=Twist()
-            cmd.linear.x,cmd.angular.z=velocity_at(elapsed)
+            if start is not None:
+                cmd.linear.x,cmd.angular.z=sequencer.tick(now,len(pairs),motion['stamp'],motion['linear'],motion['angular'])
             pub.publish(cmd)
-            if elapsed>=duration:
+            if sequencer.completed:
                 completed=True
+                break
+            if sequencer.failed:
                 break
     finally:
         # Repeat stop while servicing callbacks to avoid leaving a latched motion.
@@ -135,7 +146,11 @@ def main():
         stats['median_stereo_skew_s']=float(np.median(skews))
         stats['max_stereo_skew_s']=max(skews)
     if start is not None:
-        stats['captures_during_motion']=sum(any(abs(x)>1e-6 for x in velocity_at(pair[0]-start)) for pair in pairs)
+        command_times=np.array([command[0] for command in sequencer.commands])
+        stats['captures_during_motion']=sum(
+            any(abs(x)>1e-6 for x in sequencer.commands[max(0,int(np.searchsorted(command_times,pair[0],side='right'))-1)][1:])
+            for pair in pairs if len(command_times) and pair[0]>=command_times[0])
+    stats['stop_failure']=sequencer.failed
     stats['mode']=args.mode
     stats['image_pairs']=len(pairs)
     stats['surface']=cfg['world']['surface']
