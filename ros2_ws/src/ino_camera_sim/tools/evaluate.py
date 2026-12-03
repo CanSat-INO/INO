@@ -102,7 +102,7 @@ def main():
             elapsed=0 if start is None else now-start
             cmd=Twist()
             if start is not None:
-                cmd.linear.x,cmd.angular.z=sequencer.tick(now,len(pairs),motion['stamp'],motion['linear'],motion['angular'])
+                cmd.linear.x,cmd.angular.z=sequencer.tick(now,len(pairs),motion['stamp'],motion['linear'],motion['angular'],pairs[-1] if pairs else None)
             pub.publish(cmd)
             if sequencer.completed:
                 completed=True

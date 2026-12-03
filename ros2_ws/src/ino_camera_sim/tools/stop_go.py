@@ -10,11 +10,12 @@ class StopGo:
         self.index = 0
         self.started_at = None
         self.pair_count_at_stop = None
+        self.stationary_since = None
         self.failed = None
         self.last_now = None
         self.commands = []
 
-    def tick(self, now, pair_count, truth_time, linear_speed, angular_speed):
+    def tick(self, now, pair_count, truth_time, linear_speed, angular_speed, latest_pair=None):
         if self.last_now is not None and now < self.last_now:
             self.failed = 'simulation clock moved backwards'
         self.last_now = now
@@ -31,14 +32,19 @@ class StopGo:
                         abs(linear_speed) <= .01 and abs(angular_speed) <= .05)
             if not measured:
                 self.pair_count_at_stop = None
+                self.stationary_since = None
             elif self.pair_count_at_stop is None:
                 self.pair_count_at_stop = pair_count
+                self.stationary_since = now
             captured = (self.capture_mode == 'continuous' or
-                        self.pair_count_at_stop is not None and pair_count > self.pair_count_at_stop)
+                        self.pair_count_at_stop is not None and pair_count > self.pair_count_at_stop
+                        and latest_pair is not None and len(latest_pair) == 2
+                        and all(math.isfinite(t) and self.stationary_since <= t <= now for t in latest_pair))
             if elapsed >= seconds and measured and captured:
                 self.index += 1
                 self.started_at = None
                 self.pair_count_at_stop = None
+                self.stationary_since = None
             elif elapsed > seconds + self.stop_timeout_s:
                 self.failed = 'stop or capture timeout'
         elif elapsed >= seconds:

@@ -11,8 +11,16 @@ class StopGoTests(unittest.TestCase):
         self.assertEqual(route.tick(1.5,1,1.5,.04,0),(0.,0.))
         self.assertEqual(route.tick(1.6,1,1.6,0,0),(0.,0.))
         self.assertEqual(route.tick(1.7,1,1.7,0,0),(0.,0.))
-        self.assertEqual(route.tick(1.8,2,1.8,0,0),(0.,0.))
+        self.assertEqual(route.tick(1.8,2,1.8,0,0,(1.65,1.75)),(0.,0.))
         self.assertEqual(route.tick(1.9,2,1.9,0,0),(.04,0.))
+
+    def test_delayed_pre_stop_frames_cannot_release_gate(self):
+        route=StopGo([(0.,0.,0.)], 'sequential')
+        route.tick(5.,0,5.,0,0)
+        self.assertEqual(route.tick(6.,1,6.,0,0,(4.8,4.9)),(0.,0.))
+        self.assertFalse(route.completed)
+        route.tick(7.,2,7.,0,0,(5.5,6.5))
+        self.assertTrue(route.completed)
 
     def test_timeout_and_clock_fault_stop(self):
         route=StopGo([(0.,0.,0.)], 'sequential', stop_timeout_s=1.)
