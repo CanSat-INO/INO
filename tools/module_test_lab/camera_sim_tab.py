@@ -47,8 +47,8 @@ class CameraSimTab(QWidget):
                ('test','stop_s','停止時間 (秒)',0,60,2),('test','repeats','繰り返し',1,10,0)]
         for index,(section,key,label,low,high,decimals) in enumerate(specs):
             field=QDoubleSpinBox() if decimals else QSpinBox()
+            if decimals:field.setDecimals(decimals);field.setSingleStep(10**(-decimals))
             field.setRange(low,high)
-            if decimals:field.setDecimals(decimals);field.setSingleStep(.01 if high<=60 else 1)
             forms[index%2].addRow(label,field);self.fields[(section,key)]=field
         self.combos={}
         for section,key,label,values in [('capture','mode','撮影方式',[('連続','continuous'),('停止後同時','stop'),('停止後順次','sequential')]),
@@ -58,6 +58,10 @@ class CameraSimTab(QWidget):
             field=QComboBox()
             for title,value in values:field.addItem(title,value)
             forms[len(self.combos)%2].addRow(label,field);self.combos[(section,key)]=field
+        self.obstacles={}
+        for key,label in [('cones','コーン座標 JSON'),('boxes','箱の座標・寸法 JSON')]:
+            field=QPlainTextEdit();field.setMaximumHeight(65)
+            forms[0].addRow(label,field);self.obstacles[key]=field
         self.timeout_minutes=QSpinBox();self.timeout_minutes.setRange(1,120);self.timeout_minutes.setValue(10)
         forms[1].addRow('自動試験の上限 (分)',self.timeout_minutes)
         self.max_disparity=QSpinBox();self.max_disparity.setRange(16,512);self.max_disparity.setSingleStep(16);self.max_disparity.setValue(128)
@@ -109,6 +113,7 @@ class CameraSimTab(QWidget):
         self.config=deepcopy(config)
         for (section,key),field in self.fields.items():field.setValue(config[section][key])
         for (section,key),field in self.combos.items():field.setCurrentIndex(field.findData(config[section][key]))
+        for key,field in self.obstacles.items():field.setPlainText(json.dumps(config['world'][key],ensure_ascii=False))
         self.start_button.setEnabled(True);self.test_button.setEnabled(True)
         self.status.setText('設定を読み込みました。実行時にスナップショットを保存します。')
 
@@ -117,6 +122,9 @@ class CameraSimTab(QWidget):
         config=deepcopy(self.config)
         for (section,key),field in self.fields.items():config[section][key]=field.value()
         for (section,key),field in self.combos.items():config[section][key]=field.currentData()
+        for key,field in self.obstacles.items():
+            try:config['world'][key]=json.loads(field.toPlainText())
+            except json.JSONDecodeError as error:raise ValueError(f'{key} のJSONが不正です: {error.msg}') from error
         return config
 
     def apply_preset(self,height,pitch,baseline):
@@ -167,7 +175,7 @@ class CameraSimTab(QWidget):
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
             for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             # A process group owned by this panel, never a global pkill/ROS stop.
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
@@ -201,7 +209,7 @@ class CameraSimTab(QWidget):
         self.status.setText(('停止しました。' if self.stopping else f'終了コード {code}。')+' 結果一覧・ログを確認してください。')
         self.stop_button.setEnabled(False)
         for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(True)
-        for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(True)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(True)
         self.refresh()
 
     def process_error(self,error):

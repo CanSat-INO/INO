@@ -18,6 +18,25 @@ class CameraPanelTests(unittest.TestCase):
     def tearDown(self):
         self.tab.process=None;self.tab.timer.stop();self.tab.deleteLater();self.app.processEvents()
 
+    def test_extended_settings_and_presets_round_trip(self):
+        from camera_bridge import load_config
+        config=load_config()
+        self.tab.apply_config(config)
+        self.tab.fields[('test','speed_mps')].setValue(.001)
+        self.tab.obstacles['cones'].setPlainText('[[1.5, -0.2]]')
+        collected=self.tab.collect()
+        self.assertEqual(collected['test']['speed_mps'],.001)
+        self.assertEqual(collected['world']['cones'],[[1.5,-.2]])
+        self.tab.apply_preset(.18,30.,.04)
+        collected=self.tab.collect()
+        self.assertEqual(collected['camera']['baseline_m'],.04)
+        self.assertEqual(collected['camera']['height_m'],.18)
+        self.assertEqual(collected['camera']['pitch_down_deg'],30.)
+        self.assertEqual(collected['camera']['forward_m'],.08)
+        self.assertEqual(collected['capture']['jpeg_quality'],95)
+        self.tab.obstacles['cones'].setPlainText('broken')
+        with self.assertRaises(ValueError):self.tab.collect()
+
     def test_not_ready_until_config_is_loaded(self):
         self.assertFalse(self.tab.start_button.isEnabled())
         self.assertFalse(self.tab.test_button.isEnabled())
