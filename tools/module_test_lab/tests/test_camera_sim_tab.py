@@ -42,11 +42,24 @@ class CameraPanelTests(unittest.TestCase):
         self.assertFalse(self.tab.test_button.isEnabled())
         self.assertFalse(self.tab.stop_button.isEnabled())
 
+    def test_sorted_and_filtered_selection_keeps_correct_result(self):
+        rows=[{'name':'first','folder':'/a','mode':'stop','status':'ok','pairs':10,'samples':1,'rmse_m':2.,'project_id':None},
+              {'name':'second','folder':'/b','mode':'continuous','status':'ok','pairs':2,'samples':1,'rmse_m':.1,'project_id':None}]
+        with patch('camera_sim_tab.list_results',return_value=rows),patch('camera_sim_tab.filter_rows',side_effect=lambda rows,_:rows):
+            self.tab.refresh()
+            self.tab.table.sortItems(3)
+            self.tab.table.selectRow(0)
+            self.assertEqual(self.tab.selected_result()['folder'],'/b')
+            self.tab.result_filter.setText('stop')
+            self.assertEqual(self.tab.table.rowCount(),1)
+            self.tab.table.selectRow(0)
+            self.assertEqual(self.tab.selected_result()['folder'],'/a')
+
     def test_missing_saved_cloud_does_not_launch_process(self):
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as temp:
             self.tab.rows=[{'folder':temp}]
-            with patch.object(self.tab.table,'currentRow',return_value=0), patch.object(self.tab,'error') as error:
+            with patch.object(self.tab,'selected_result',return_value=self.tab.rows[0]), patch.object(self.tab,'error') as error:
                 self.tab.replay_result()
             error.assert_called_once()
             self.assertIsNone(self.tab.process)

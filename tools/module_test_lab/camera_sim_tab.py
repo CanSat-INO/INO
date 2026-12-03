@@ -9,11 +9,11 @@ from pathlib import Path
 import signal
 import sys
 import uuid
-from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl
+from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl,Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
-    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea)
+    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea,QLineEdit)
 from simulation_runs import mark_run, filter_rows
 from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results,results_csv,ros_environment
 
@@ -106,6 +106,8 @@ class CameraSimTab(QWidget):
         self.all_results.addItem('全プロジェクト・未分類',True)
         self.all_results.currentIndexChanged.connect(self.refresh)
         history.addWidget(self.all_results)
+        self.result_filter=QLineEdit();self.result_filter.setPlaceholderText('実行名・撮影方式・状態で絞り込み')
+        self.result_filter.textChanged.connect(self.refresh);history.addWidget(self.result_filter)
         for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('保存点群を表示',self.replay_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
         layout.addLayout(history)
@@ -273,21 +275,34 @@ class CameraSimTab(QWidget):
         except (OSError,ValueError):pass
 
     def refresh(self):
-        self.rows=filter_rows(list_results(), self.all_results.currentData());self.table.setRowCount(len(self.rows))
-        for i,row in enumerate(self.rows):
-            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],row.get('fraction'),f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
-            for j,value in enumerate(values):self.table.setItem(i,j,QTableWidgetItem('' if value is None else str(value)))
+        self.rows=filter_rows(list_results(), self.all_results.currentData())
+        needle=self.result_filter.text().strip().casefold()
+        visible=[row for row in self.rows if needle in ' '.join(str(row.get(key,'')) for key in ('name','mode','status')).casefold()]
+        self.table.setSortingEnabled(False);self.table.setRowCount(len(visible))
+        for i,row in enumerate(visible):
+            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],row.get('fraction'),row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
+            for j,value in enumerate(values):
+                item=QTableWidgetItem()
+                if isinstance(value,(int,float)) and not isinstance(value,bool):item.setData(Qt.ItemDataRole.DisplayRole,value)
+                else:item.setText('' if value is None else str(value))
+                if j==0:item.setData(Qt.ItemDataRole.UserRole,row)
+                self.table.setItem(i,j,item)
+        self.table.setSortingEnabled(True)
+
+    def selected_result(self):
+        item=self.table.item(self.table.currentRow(),0)
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def open_result(self):
-        index=self.table.currentRow()
-        if 0<=index<len(self.rows):QDesktopServices.openUrl(QUrl.fromLocalFile(self.rows[index]['folder']))
+        row=self.selected_result()
+        if row:QDesktopServices.openUrl(QUrl.fromLocalFile(row['folder']))
 
     def replay_result(self):
         if self.active():return
-        index=self.table.currentRow()
-        if not 0<=index<len(self.rows):
+        row=self.selected_result()
+        if row is None:
             self.error(ValueError('結果を選択してください。'));return
-        folder=Path(self.rows[index]['folder']).resolve()
+        folder=Path(row['folder']).resolve()
         root=(PACKAGE/'logs').resolve()
         cloud=folder/'cloud.npz'
         if not folder.is_relative_to(root) or cloud.is_symlink() or not cloud.is_file():
