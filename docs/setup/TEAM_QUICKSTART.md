@@ -1,0 +1,60 @@
+# 担当者向け 開発開始ガイド
+
+Ubuntu 26.04 / WSL2のLinuxホームにリポジトリをcloneし、そのルートで作業します。実行前に担当者のブランチを作成します。
+
+```bash
+git clone https://github.com/CanSat-INO/INO.git
+cd INO
+git switch -c feature/my-module
+bash scripts/setup.sh
+bash scripts/doctor.sh
+```
+
+別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
+
+## Main
+
+`cansat/development/include/MainScaffold.h` の `update()` を編集します。配布時はTODOです。
+
+```bash
+bash scripts/build-module.sh main
+bash scripts/test-module.sh main
+/usr/bin/python3 tools/sim_trials/run.py --scenario crane --controller sdk --seed 27 --out /tmp/ino-main-trial
+```
+
+`result.json` の検知時刻・遅延と `events.csv` の状態遷移を確認します。`sensors.csv` は担当コードへの入力、`ground_truth.json` は試験後の評価用です。起動先が既にあるときは別の `--out` を指定します。走行指令を含むExternal接続は [SDKガイド](INO_SDK.md#両externalでの接続確認) を使います。
+
+## Drive
+
+`cansat/development/include/DriveScaffold.h` の `update()` を編集します。
+
+```bash
+bash scripts/build-module.sh drive
+bash scripts/test-module.sh drive
+```
+
+[SDKガイド](INO_SDK.md#12月4日までの疎通確認) のDriveベンチとExampleを起動し、並進・角速度指令、左右仮想履帯値、指令停止後のゼロ速度を確認します。Exampleは接続確認用です。実機エンコーダーのPPR・駆動軸カウントは未確定です。
+
+## Camera
+
+`cansat/development/include/CameraScaffold.h` の `update()` を編集します。
+
+```bash
+bash scripts/build-module.sh camera
+bash scripts/test-module.sh camera
+```
+
+[Camera独立試験](INO_SDK.md#cameraの独立試験) の手順でベンチとExampleを起動し、撮影要求、左右画像、Capture ID、保持状態、Mock地上局の受信を確認します。Mock受信は実機地上局の保存ACKではありません。
+
+## Vision
+
+[仮想センサーベンチ](VIRTUAL_BENCH.md) を起動し、`/raw/left/image`、`/raw/right/image` と左右の `camera_info`、IMU、TF、Clockを利用します。担当コードは独立したROS 2ワークスペースで実行できます。画像受信にはsensor-data QoSを使用します。校正、視差、点群、SLAMはVision担当が実装します。
+
+カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。現時点ではLyrical環境でZenoh時刻異常による画像未受信を観測しており、点群表示の復旧は未検証です。
+
+## 共通の確認
+
+- ベンチと外部端末は同じ `ROS_DOMAIN_ID` を使い、外部端末では `source scripts/sim-environment.sh` と `ino_sim_wait` を実行します。
+- `NotImplemented` は担当コードの未実装状態です。接続Exampleと担当コードの結果を区別します。
+- 試験終了時はCtrl+Cで停止し、結果ディレクトリの `module-events.jsonl`、ログ、画像を確認します。停止できない場合は再起動前に実行中の自分のプロセスを確認します。
+- 詳しい入力、利用可能な状態、期限切れ・センサー途絶時の停止条件は [SDK開発ガイド](INO_SDK.md) と [担当者別試験](MODULE_BENCH.md) にあります。
