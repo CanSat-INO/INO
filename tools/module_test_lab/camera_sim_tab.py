@@ -81,6 +81,17 @@ class CameraSimTab(QWidget):
         self.stop_button=QPushButton('停止');self.stop_button.clicked.connect(self.stop);self.stop_button.setEnabled(False)
         for b in (self.start_button,self.test_button,self.stop_button):actions.addWidget(b)
         layout.addLayout(actions)
+        comparison=QGroupBox('条件比較');comparison_layout=QVBoxLayout(comparison)
+        self.matrix=QPlainTextEdit('{"camera.baseline_m": [0.04, 0.08], "camera.pitch_down_deg": [15, 30]}')
+        self.matrix.setMaximumHeight(70);comparison_layout.addWidget(self.matrix)
+        row=QHBoxLayout();self.compare_mode=QComboBox()
+        self.compare_mode.addItem('全組み合わせ','grid');self.compare_mode.addItem('一因子','one-factor')
+        self.case_count=QLabel();self.matrix.textChanged.connect(self.update_case_count)
+        self.compare_mode.currentIndexChanged.connect(self.update_case_count)
+        row.addWidget(self.compare_mode);row.addWidget(self.case_count)
+        self.compare_button=QPushButton('比較試験を実行');self.compare_button.clicked.connect(self.start_comparison)
+        row.addWidget(self.compare_button);comparison_layout.addLayout(row);layout.addWidget(comparison)
+        self.update_case_count()
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);layout.addWidget(hint)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
@@ -155,6 +166,41 @@ class CameraSimTab(QWidget):
             try:Path(path).write_text(json.dumps(self.collect(),ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
             except Exception as e:self.error(e)
 
+    def update_case_count(self):
+        try:
+            values=json.loads(self.matrix.toPlainText())
+            if not isinstance(values,dict) or not values or not all(isinstance(v,list) and v for v in values.values()):raise ValueError()
+            lengths=[len(value) for value in values.values()]
+            count=__import__('math').prod(lengths) if self.compare_mode.currentData()=='grid' else sum(lengths)
+            self.case_count.setText(f'{count} ケース')
+        except (ValueError,TypeError):self.case_count.setText('比較条件を確認してください')
+
+    def start_comparison(self):
+        if self.active():return
+        try:
+            matrix=json.loads(self.matrix.toPlainText())
+            if not isinstance(matrix,dict) or not matrix or not all(isinstance(v,list) and v for v in matrix.values()):
+                raise ValueError('比較条件は項目名と値の配列で指定してください。')
+            folder=PACKAGE/'logs'/('lab-compare-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
+            config_path,_=save_config(self.collect(),folder)
+            mark_run(folder,'stereo-comparison')
+            self.runtime=folder;self.replaying=True;self.stopping=False
+            args=[str(PACKAGE/'scripts/compare_custom.sh'),'--config',str(config_path),
+                  '--matrix',json.dumps(matrix,ensure_ascii=False),'--mode',self.compare_mode.currentData(),
+                  '--out',str(folder/'comparison'),'--wall-timeout',str(self.timeout_minutes.value()*60)]
+            proc=QProcess(self);self.process=proc;env=QProcessEnvironment()
+            for key,value in ros_environment().items():env.insert(key,value)
+            proc.setProcessEnvironment(env);proc.setWorkingDirectory(str(PACKAGE))
+            proc.setProcessChannelMode(QProcess.MergedChannels);proc.readyReadStandardOutput.connect(self.output)
+            proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
+            self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
+            self.log.clear();self.status.setText('比較試験を開始します。ケースごとの結果を保存します。')
+            for button in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):button.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
+            self.stop_button.setEnabled(True)
+            proc.start('/usr/bin/setsid',['/bin/bash',*args])
+        except (ValueError,OSError,TypeError) as error:self.error(error)
+
     def start(self,experiment=False,extra=()):
         if self.active():return
         try:
@@ -177,8 +223,8 @@ class CameraSimTab(QWidget):
             proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
-            for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
+            for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             # A process group owned by this panel, never a global pkill/ROS stop.
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
@@ -211,8 +257,8 @@ class CameraSimTab(QWidget):
         if self.log_file:self.log_file.close();self.log_file=None
         self.status.setText(('停止しました。' if self.stopping else f'終了コード {code}。')+' 結果一覧・ログを確認してください。')
         self.stop_button.setEnabled(False)
-        for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(True)
-        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(True)
+        for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(True)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(True)
         self.refresh()
 
     def process_error(self,error):
@@ -255,8 +301,8 @@ class CameraSimTab(QWidget):
         proc.readyReadStandardOutput.connect(self.output)
         proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
         self.log.clear();self.status.setText('保存点群の表示を起動中。座標系が未記録の旧結果はCLIで指定してください。')
-        for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
-        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
+        for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
         self.stop_button.setEnabled(True)
         proc.start('/usr/bin/setsid',['/bin/bash',str(PACKAGE/'scripts/replay.sh'),str(cloud)])
 
