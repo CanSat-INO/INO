@@ -60,6 +60,8 @@ class CameraSimTab(QWidget):
             forms[len(self.combos)%2].addRow(label,field);self.combos[(section,key)]=field
         self.timeout_minutes=QSpinBox();self.timeout_minutes.setRange(1,120);self.timeout_minutes.setValue(10)
         forms[1].addRow('自動試験の上限 (分)',self.timeout_minutes)
+        self.max_disparity=QSpinBox();self.max_disparity.setRange(16,512);self.max_disparity.setSingleStep(16);self.max_disparity.setValue(128)
+        forms[1].addRow('Stereo/MaxDisparity (px)',self.max_disparity)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(group)
         scroll.setMinimumHeight(200);scroll.setMaximumHeight(420);layout.addWidget(scroll)
         buttons=QHBoxLayout();self.config_buttons=[]
@@ -145,14 +147,16 @@ class CameraSimTab(QWidget):
     def start(self,experiment=False,extra=()):
         if self.active():return
         try:
+            if self.max_disparity.value()%16:
+                raise ValueError('Stereo/MaxDisparityは16の倍数で指定してください。')
             folder=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
             config_path,checked=save_config(self.collect(),folder)
             mark_run(folder, "stereo")
             self.runtime=folder
             (folder/'lab-request.json').write_text(json.dumps({'kind':'experiment' if experiment else 'interactive',
-                'wall_timeout_s':self.timeout_minutes.value()*60 if experiment else None},indent=2),encoding='utf-8')
-            if experiment:args=[str(PACKAGE/'scripts/experiment.sh'),'--config',str(config_path),'--runtime',str(folder),'--wall-timeout',str(self.timeout_minutes.value()*60),*extra]
-            else:args=[str(PACKAGE/'scripts/start.sh'),'config:='+str(config_path),'runtime:='+str(folder),*extra]
+                'wall_timeout_s':self.timeout_minutes.value()*60 if experiment else None, 'stereo_max_disparity':self.max_disparity.value()},indent=2),encoding='utf-8')
+            if experiment:args=[str(PACKAGE/'scripts/experiment.sh'),'--config',str(config_path),'--runtime',str(folder),'--wall-timeout',str(self.timeout_minutes.value()*60),'--stereo-max-disparity',str(self.max_disparity.value()),*extra]
+            else:args=[str(PACKAGE/'scripts/start.sh'),'config:='+str(config_path),'runtime:='+str(folder),'stereo_max_disparity:='+str(self.max_disparity.value()),*extra]
             proc=QProcess(self);self.process=proc;self.stopping=False
             env=QProcessEnvironment()
             for key,value in ros_environment().items():env.insert(key,value)
@@ -163,7 +167,7 @@ class CameraSimTab(QWidget):
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
             for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes):field.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             # A process group owned by this panel, never a global pkill/ROS stop.
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
@@ -197,7 +201,7 @@ class CameraSimTab(QWidget):
         self.status.setText(('停止しました。' if self.stopping else f'終了コード {code}。')+' 結果一覧・ログを確認してください。')
         self.stop_button.setEnabled(False)
         for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(True)
-        for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes):field.setEnabled(True)
+        for field in (*self.fields.values(),*self.combos.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(True)
         self.refresh()
 
     def process_error(self,error):
