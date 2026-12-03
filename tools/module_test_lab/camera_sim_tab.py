@@ -21,7 +21,7 @@ from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results
 class CameraSimTab(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.config=None;self.runtime=None;self.process=None;self.stopping=False;self.rows=[];self.log_file=None
+        self.config=None;self.runtime=None;self.process=None;self.stopping=False;self.replaying=False;self.rows=[];self.log_file=None
         layout=QVBoxLayout(self)
         heading=QLabel('Gazebo カメラ試験'); heading.setStyleSheet('font-size:18px;font-weight:bold;');layout.addWidget(heading)
         note=QLabel('Gazeboの左右画像・撮影方式・ステレオSLAMを試します。仮想CAN・本番ファームウェアとは独立した試験です。設定は実行ごとに保存します。')
@@ -95,7 +95,7 @@ class CameraSimTab(QWidget):
         self.all_results.addItem('全プロジェクト・未分類',True)
         self.all_results.currentIndexChanged.connect(self.refresh)
         history.addWidget(self.all_results)
-        for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('比較CSV保存',self.export_results)]:
+        for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('保存点群を表示',self.replay_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
         layout.addLayout(history)
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600);self.log.setMaximumHeight(140);layout.addWidget(self.log)
@@ -163,7 +163,7 @@ class CameraSimTab(QWidget):
             folder=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
             config_path,checked=save_config(self.collect(),folder)
             mark_run(folder, "stereo")
-            self.runtime=folder
+            self.runtime=folder;self.replaying=False
             (folder/'lab-request.json').write_text(json.dumps({'kind':'experiment' if experiment else 'interactive',
                 'wall_timeout_s':self.timeout_minutes.value()*60 if experiment else None, 'stereo_max_disparity':self.max_disparity.value()},indent=2),encoding='utf-8')
             if experiment:args=[str(PACKAGE/'scripts/experiment.sh'),'--config',str(config_path),'--runtime',str(folder),'--wall-timeout',str(self.timeout_minutes.value()*60),'--stereo-max-disparity',str(self.max_disparity.value()),*extra]
@@ -219,7 +219,7 @@ class CameraSimTab(QWidget):
         if error==QProcess.FailedToStart:self.finished(-1,QProcess.CrashExit)
 
     def poll(self):
-        if not self.active() or self.stopping or self.runtime is None:return
+        if not self.active() or self.stopping or self.runtime is None or self.replaying:return
         path=self.runtime/'slam-status.json'
         try:
             data=read_json(path)
@@ -235,6 +235,30 @@ class CameraSimTab(QWidget):
     def open_result(self):
         index=self.table.currentRow()
         if 0<=index<len(self.rows):QDesktopServices.openUrl(QUrl.fromLocalFile(self.rows[index]['folder']))
+
+    def replay_result(self):
+        if self.active():return
+        index=self.table.currentRow()
+        if not 0<=index<len(self.rows):
+            self.error(ValueError('結果を選択してください。'));return
+        folder=Path(self.rows[index]['folder']).resolve()
+        root=(PACKAGE/'logs').resolve()
+        cloud=folder/'cloud.npz'
+        if not folder.is_relative_to(root) or cloud.is_symlink() or not cloud.is_file():
+            self.error(ValueError('保存点群が見つかりません。'));return
+        self.runtime=folder;self.replaying=True;self.stopping=False
+        proc=QProcess(self);self.process=proc
+        env=QProcessEnvironment()
+        for key,value in ros_environment().items():env.insert(key,value)
+        proc.setProcessEnvironment(env);proc.setWorkingDirectory(str(PACKAGE))
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.readyReadStandardOutput.connect(self.output)
+        proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
+        self.log.clear();self.status.setText('保存点群の表示を起動中。座標系が未記録の旧結果はCLIで指定してください。')
+        for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        proc.start('/usr/bin/setsid',['/bin/bash',str(PACKAGE/'scripts/replay.sh'),str(cloud)])
 
     def export_results(self):
         path,_=QFileDialog.getSaveFileName(self,'カメラ比較CSV','camera-results.csv','CSV (*.csv)')

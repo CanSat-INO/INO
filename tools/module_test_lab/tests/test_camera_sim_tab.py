@@ -42,6 +42,15 @@ class CameraPanelTests(unittest.TestCase):
         self.assertFalse(self.tab.test_button.isEnabled())
         self.assertFalse(self.tab.stop_button.isEnabled())
 
+    def test_missing_saved_cloud_does_not_launch_process(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            self.tab.rows=[{'folder':temp}]
+            with patch.object(self.tab.table,'currentRow',return_value=0), patch.object(self.tab,'error') as error:
+                self.tab.replay_result()
+            error.assert_called_once()
+            self.assertIsNone(self.tab.process)
+
     def test_stop_never_signals_process_group_zero(self):
         proc=Mock();proc.state.return_value=QProcess.Starting;proc.processId.return_value=0
         self.tab.process=proc
