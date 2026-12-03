@@ -3,20 +3,26 @@
 
 import argparse
 import csv
+from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "ros2_ws/src/ino_mission_sim/tools"))
 
 import numpy as np
@@ -24,6 +30,8 @@ import numpy as np
 from mission_config import load_mission
 from model import Crane, Lift, NumericalFlight, Plane
 from sensor_faults import SensorBank
+from run_process import Cancelled, RunProcess
+from tools.module_test_lab.trial_contract import Artifact, MANIFEST, TrialInput, TrialRun, Versions
 
 MODEL_VERSION = "ino-crane-numerical-v2"
 STATES = ("BOOT", "STANDBY", "DESCENT", "LANDING_CHECK", "SEPARATION", "DEPLOYMENT",
@@ -155,7 +163,7 @@ def sample_values(flight, profile, yaw):
     return {"imu": flight.imu(yaw), "gnss": gnss, "barometer": [pressure]}
 
 
-def tick_rows(cfg, seed, flight, profile, model_config, truth_rows=None):
+def tick_rows(cfg, seed, flight, profile, model_config, truth_rows=None, check_cancel=None):
     bank = SensorBank(cfg["faults"], seed)
     period_ns = cfg["control_period_ms"] * 1_000_000
     yaw = math.radians(model_config["release_yaw_deg"])
@@ -165,6 +173,8 @@ def tick_rows(cfg, seed, flight, profile, model_config, truth_rows=None):
     duration_ns = round(cfg["duration_s"] * 1e9)
     last_acquisition = -1_000_000
     for now in range(0, duration_ns + 1, period_ns):
+        if check_cancel is not None:
+            check_cancel()
         while last_acquisition < now:
             last_acquisition += 1_000_000
             acquired = last_acquisition / 1e9
@@ -217,7 +227,7 @@ def tick_rows(cfg, seed, flight, profile, model_config, truth_rows=None):
         yield row, " ".join(map(str, wire))
 
 
-def controller_build(controller, folder):
+def controller_build(controller, folder, process=None, build_log=None):
     types = {"sdk": ("participant_sdk", ROOT / "cansat/development/include/MainScaffold.h"),
              "reference": ("evaluator_test_double", HERE / "controllers/test_double.hpp"),
              "test-double": ("evaluator_test_double", HERE / "controllers/test_double.hpp"),
@@ -228,15 +238,24 @@ def controller_build(controller, folder):
         raise ValueError("Controller must be sdk, test-double, reference-mission, example, or a trusted C++ header")
     binary = folder / "controller"
     flags = [f"-DINO_TRIAL_CONTROLLER_HEADER={json.dumps(str(path), ensure_ascii=False)}"]
-    subprocess.run(["g++", "-std=c++17", "-O2", *flags,
-                    "-I", str(ROOT / "cansat/development/include"),
-                    "-I", str(ROOT / "interfaces/include"),
-                    str(HERE / "controllers/entry.cpp"), "-o", str(binary)], check=True, timeout=60)
+    command = ["g++", "-std=c++17", "-O2", *flags,
+               "-I", str(ROOT / "cansat/development/include"),
+               "-I", str(ROOT / "interfaces/include"),
+               str(HERE / "controllers/entry.cpp"), "-o", str(binary)]
+    process = process or RunProcess()
+    logfile = build_log.open("w", encoding="utf-8") if build_log else nullcontext(None)
+    with logfile as log:
+        version = process.run(["g++", "--version"], stdout=subprocess.PIPE, stderr=log,
+                              text=True, timeout=10)
+        if log is not None:
+            log.write(version)
+            log.flush()
+        process.run(command, stdout=log, stderr=subprocess.STDOUT if log else None, timeout=60)
     return binary, {"kind": kind, "header": str(path), "header_sha256": hash_file(path),
                     "binary_sha256": hash_file(binary), "worker_protocol": 2,
                     "build_commit": git_value("rev-parse", "HEAD"),
                     "build_dirty": bool(git_value("status", "--porcelain", "--untracked-files=no")),
-                    "compiler": subprocess.check_output(["g++", "--version"], text=True).splitlines()[0]}
+                    "compiler": version.splitlines()[0]}
 
 
 def hash_file(path):
@@ -306,36 +325,54 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def obtain_worker(args, folder):
+def obtain_worker(args, folder, process):
     if args.worker:
         binary = args.worker.resolve()
         controller = read_json(binary.with_name(binary.name + ".json"))
         if controller["worker_protocol"] != 2 or controller["binary_sha256"] != hash_file(binary):
             raise ValueError("Worker metadata, binary hash or protocol mismatch")
         return binary, controller
-    binary, controller = controller_build(args.controller, folder)
+    destination = None
     if args.save_worker:
-        destination = args.save_worker.resolve()
+        destination = args.save_worker.parent.resolve() / args.save_worker.name
         manifest = destination.with_name(destination.name + ".json")
         if destination.exists() or manifest.exists() or destination.is_symlink() or manifest.is_symlink():
             raise ValueError("Worker or manifest already exists")
-        shutil.copy2(binary, destination)
-        write_json(manifest, controller)
+        if not destination.parent.is_dir():
+            raise ValueError("Saved worker directory does not exist")
+    binary, controller = controller_build(args.controller, folder, process, args.out / "build.log")
+    if destination is not None:
+        process.check()
+        created = []
+        try:
+            with destination.open("xb") as target:
+                created.append(destination)
+                with binary.open("rb") as source:
+                    shutil.copyfileobj(source, target)
+            shutil.copymode(binary, destination)
+            with manifest.open("x", encoding="utf-8") as stream:
+                created.append(manifest)
+                json.dump(controller, stream, indent=2, allow_nan=False)
+                stream.write("\n")
+        except BaseException:
+            for path in created:
+                path.unlink(missing_ok=True)
+            raise
     return binary, controller
 
 
-def execute(cfg, seed, binary, controller, out, provenance, plot):
+def execute(cfg, seed, binary, controller, out, provenance, plot, process):
     profile, model_config, flight = prepare(cfg, seed)
     out.mkdir(parents=True, exist_ok=False)
     host_started_at = datetime.now(timezone.utc).isoformat()
     start = time.perf_counter()
     truth_rows = []
-    rows, wires = zip(*tick_rows(cfg, seed, flight, profile, model_config, truth_rows))
+    rows, wires = zip(*tick_rows(cfg, seed, flight, profile, model_config, truth_rows, process.check))
     with tempfile.TemporaryDirectory(prefix="ino-trial-response-") as response_dir:
         response = Path(response_dir) / "ticks"
         with (out / "controller.stdout.log").open("w") as stdout, (out / "controller.stderr.log").open("w") as stderr:
-            subprocess.run([str(binary), "--response", str(response)], input="\n".join(wires) + "\n",
-                           text=True, stdout=stdout, stderr=stderr, check=True, timeout=30)
+            process.run_with_input([str(binary), "--response", str(response)], input="\n".join(wires) + "\n",
+                        text=True, stdout=stdout, stderr=stderr, timeout=30)
         times, events, requests = collect_replies(response.read_text(encoding="utf-8"), rows, cfg["states"])
     host_elapsed = time.perf_counter() - start
 
@@ -389,53 +426,168 @@ def aggregate(trials):
     return summary
 
 
+def preflight(inputs, process):
+    configs = {}
+    resolved = []
+    for item in inputs:
+        process.check()
+        try:
+            if item.scenario not in configs:
+                configs[item.scenario] = scenario(item.scenario)
+            cfg = configs[item.scenario]
+            prepare(cfg, item.seed)
+            SensorBank(cfg["faults"], item.seed)
+            for name, width in zip(CHANNELS, (6, 3, 1)):
+                for setting in ("noise_std", "bias"):
+                    values = np.asarray(cfg["faults"].get(name, {}).get(setting, 0.))
+                    if values.shape not in ((), (1,), (width,)):
+                        raise ValueError(f"{name} {setting} must be scalar or have {width} elements")
+            resolved.append(replace(item, settings=cfg))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as error:
+            raise ValueError(f"{item.scenario}, seed {item.seed}: {error}") from error
+    return tuple(resolved), configs
+
+
+def atomic_write(path, write):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".snapshot-", delete=False) as tmp:
+        scratch = Path(tmp.name)
+    try:
+        write(scratch)
+        os.replace(scratch, path)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+def publish(run, out, notify):
+    line = run.to_json()
+    atomic_write(out / MANIFEST, lambda path: path.write_text(line, encoding="utf-8"))
+    if notify:
+        try:
+            print(line, end="", flush=True)
+        except BrokenPipeError as error:
+            raise Cancelled("progress consumer disconnected") from error
+
+
+def batch_summary(out, controller, provenance, trials, index, groups):
+    summary = {"controller": controller, **provenance, "model_version": MODEL_VERSION,
+               "acceptance": "not_scored", "evaluation": aggregate(trials),
+               "by_scenario": [{"scenario": value, "evaluation": aggregate(group)}
+                               for value, group in groups if group], "trials": index}
+    atomic_write(out / "summary.json", lambda path: write_json(path, summary))
+    atomic_write(out / "trials.csv", lambda path: csv_file(path, index))
+
+
+def completed_artifacts(folder, out):
+    kinds = {"result.json": "trial-result", "ground_truth.json": "ground-truth",
+             "ground_truth.csv": "ground-truth", "sensors.csv": "sensor-data",
+             "events.csv": "events", "timeseries.png": "plot",
+             "controller.stdout.log": "log", "controller.stderr.log": "log"}
+    return tuple(Artifact(kind, (folder / name).relative_to(out).as_posix())
+                 for name, kind in kinds.items() if (folder / name).is_file())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", action="append", help="built-in scenario or JSON path (repeatable)")
-    worker = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--list-scenarios", action="store_true", help="print built-in scenario names as JSON")
+    worker = parser.add_mutually_exclusive_group()
     worker.add_argument("--controller", help="sdk, test-double, reference-mission, example, or trusted C++ header")
     worker.add_argument("--worker", type=Path, help="trusted saved worker with adjacent JSON manifest")
     parser.add_argument("--save-worker", type=Path, help="save the compiled worker and manifest for future runs")
     parser.add_argument("--seed", action="append", type=int, help="unsigned 64-bit seed (repeatable)")
-    parser.add_argument("--out", type=Path, required=True, help="new results directory")
+    parser.add_argument("--out", type=Path, help="new results directory")
     parser.add_argument("--plot", action="store_true", help="render a PNG per run (requires matplotlib)")
+    parser.add_argument("--project-id", help="project ID captured by caller at startup")
+    parser.add_argument("--progress-jsonl", action="store_true", help="print run snapshots to stdout as JSON Lines")
+    parser.add_argument("--cancel-file", type=Path, help="cancel when this caller-owned file appears")
     args = parser.parse_args()
+    if args.list_scenarios:
+        print(json.dumps(CASES))
+        return
+    if args.out is None or (args.controller is None and args.worker is None):
+        parser.error("--out and either --controller or --worker are required")
     scenarios, seeds = args.scenario or ["crane"], args.seed or [27]
     if any(not 0 <= seed < 2**64 for seed in seeds):
         parser.error("Seed must be an unsigned 64-bit integer")
     if args.worker and args.save_worker:
         parser.error("--save-worker requires --controller")
+    controller_ref = args.controller if args.worker is None else str(args.worker.resolve())
     try:
+        inputs = tuple(TrialInput("ino", "crane", "plane", "numerical", controller_ref, name, seed)
+                       for name in scenarios for seed in seeds)
+        run = TrialRun(uuid4().hex, args.project_id, inputs)
+        args.out.mkdir(parents=True, exist_ok=False)
+    except (OSError, ValueError) as error:
+        parser.exit(2, f"Trial failed: {error}\n")
+    process = RunProcess(args.cancel_file)
+    old_handlers = {signum: signal.signal(signum, process.request_cancel)
+                    for signum in (signal.SIGINT, signal.SIGTERM)}
+    stage = args.out / ".incomplete-trial"
+    try:
+        publish(run, args.out, args.progress_jsonl)
         if args.plot:
             import plot_trial  # Fail before starting a batch if plotting is unavailable.
-        configs = [scenario(value) for value in scenarios]
+        resolved, configs = preflight(inputs, process)
         provenance = {"commit": git_value("rev-parse", "HEAD"),
                       "dirty": bool(git_value("status", "--porcelain", "--untracked-files=no"))}
+        run = replace(run, inputs=resolved, versions=Versions(code=provenance["commit"], model=MODEL_VERSION))
+        publish(run, args.out, False)
         with tempfile.TemporaryDirectory(prefix="ino-numerical-") as temp:
-            binary, controller = obtain_worker(args, Path(temp))
-            if len(scenarios) * len(seeds) == 1:
-                execute(configs[0], seeds[0], binary, controller, args.out, provenance, args.plot)
-            else:
-                args.out.mkdir(parents=True, exist_ok=False)
-                trials, index, groups = [], [], []
-                for value, cfg in zip(scenarios, configs):
-                    group = []
-                    for seed in seeds:
-                        path = f"trial-{len(index) + 1:04d}"
-                        trial = execute(cfg, seed, binary, controller, args.out / path, provenance, args.plot)
-                        trials.append(trial)
-                        group.append(trial)
-                        result, _ = trial
-                        index.append({"scenario": value, "seed": seed, "directory": path,
-                                      "trace_sha256": result["trace_sha256"],
-                                      "unsafe_requests": result["unsafe_requests"]})
-                    groups.append({"scenario": value, "evaluation": aggregate(group)})
-                write_json(args.out / "summary.json", {"controller": controller, **provenance,
-                           "model_version": MODEL_VERSION, "acceptance": "not_scored",
-                           "evaluation": aggregate(trials), "by_scenario": groups, "trials": index})
-                csv_file(args.out / "trials.csv", index)
-    except (ImportError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
-        parser.exit(2, f"Trial failed: {error}\n")
+            binary, controller = obtain_worker(args, Path(temp), process)
+            artifacts = (Artifact("log", "build.log"),) if (args.out / "build.log").is_file() else ()
+            run = run.update("running", artifacts=artifacts,
+                             versions=replace(run.versions, controller=controller["binary_sha256"]))
+            publish(run, args.out, args.progress_jsonl)
+            trials, index, groups = [], [], []
+            batch = len(inputs) > 1
+            for item in resolved:
+                process.check()
+                if len(trials) % len(seeds) == 0:
+                    groups.append((item.scenario, []))
+                trial = execute(configs[item.scenario], item.seed, binary, controller, stage,
+                                provenance, args.plot, process)
+                process.check()
+                path = f"trial-{len(trials) + 1:04d}"
+                if batch:
+                    folder = args.out / path
+                    stage.rename(folder)
+                else:
+                    folder = args.out
+                    for artifact in stage.iterdir():
+                        artifact.rename(folder / artifact.name)
+                    stage.rmdir()
+                new_artifacts = completed_artifacts(folder, args.out)
+                if batch:
+                    trials.append(trial)
+                    groups[-1][1].append(trial)
+                    result, _ = trial
+                    index.append({"scenario": item.scenario, "seed": item.seed, "directory": path,
+                                  "trace_sha256": result["trace_sha256"],
+                                  "unsafe_requests": result["unsafe_requests"]})
+                    batch_summary(args.out, controller, provenance, trials, index, groups)
+                    if len(trials) == 1:
+                        new_artifacts += (Artifact("summary", "summary.json"), Artifact("index", "trials.csv"))
+                run = run.update("running", finished_trials=run.finished_trials + 1,
+                                 artifacts=run.artifacts + new_artifacts)
+                publish(run, args.out, args.progress_jsonl)
+            run = run.update("completed")
+            publish(run, args.out, args.progress_jsonl)
+    except (Cancelled, ImportError, OSError, ValueError, TypeError, KeyError, AttributeError,
+            OverflowError, subprocess.SubprocessError) as error:
+        cancelled = isinstance(error, Cancelled)
+        reason = " ".join(str(error).split()) or type(error).__name__
+        if run.state in ("preparing", "running"):
+            logs = [args.out / "build.log", stage / "controller.stdout.log", stage / "controller.stderr.log"]
+            known = {artifact.path for artifact in run.artifacts}
+            additional = tuple(Artifact("log", path.relative_to(args.out).as_posix())
+                               for path in logs if path.is_file() and path.relative_to(args.out).as_posix() not in known)
+            run = run.update("cancelled" if cancelled else "failed", reason=reason,
+                             artifacts=run.artifacts + additional)
+            publish(run, args.out, args.progress_jsonl and reason != "progress consumer disconnected")
+        parser.exit(130 if cancelled else 2, f"Trial {'cancelled' if cancelled else 'failed'}: {reason}\n")
+    finally:
+        for signum, handler in old_handlers.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":
