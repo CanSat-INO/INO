@@ -114,6 +114,7 @@ class CameraSimTab(QWidget):
         self.config=deepcopy(config)
         for (section,key),field in self.fields.items():field.setValue(config[section][key])
         for (section,key),field in self.combos.items():field.setCurrentIndex(field.findData(config[section][key]))
+        self.max_disparity.setValue(config['stereo']['max_disparity'])
         for key,field in self.obstacles.items():field.setPlainText(json.dumps(config['world'][key],ensure_ascii=False))
         self.start_button.setEnabled(True);self.test_button.setEnabled(True)
         self.status.setText('設定を読み込みました。実行時にスナップショットを保存します。')
@@ -121,6 +122,7 @@ class CameraSimTab(QWidget):
     def collect(self):
         if self.config is None:raise ValueError('先に初期設定を読み込んでください。')
         config=deepcopy(self.config)
+        config['stereo']['max_disparity']=self.max_disparity.value()
         for (section,key),field in self.fields.items():config[section][key]=field.value()
         for (section,key),field in self.combos.items():config[section][key]=field.currentData()
         for key,field in self.obstacles.items():
