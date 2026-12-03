@@ -13,7 +13,7 @@ from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
-    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
+    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea)
 from simulation_runs import mark_run, filter_rows
 from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results,results_csv,ros_environment
 
@@ -33,7 +33,18 @@ class CameraSimTab(QWidget):
                ('camera','pitch_down_deg','下向き角度 (度)',-45,75,1),('camera','hfov_deg','水平画角 (度)',30,140,1),
                ('camera','width','横解像度',160,1920,0),('camera','height','縦解像度',120,1080,0),
                ('camera','fps','画像更新 (Hz)',1,30,1),('capture','period_s','撮影周期 (秒)',.01,60,2),
-               ('capture','skew_s','左右の時間差 (秒)',0,10,2),('capture','settle_s','停止待機 (秒)',0,60,2)]
+               ('capture','skew_s','左右の時間差 (秒)',0,10,2),('capture','settle_s','停止待機 (秒)',0,60,2),
+               ('camera','forward_m','前方位置 (m)',-.5,.5,3),('camera','yaw_deg','Yaw (度)',-180,180,1),
+               ('camera','roll_deg','Roll (度)',-45,45,1),('camera','toe_in_deg','Toe-in (度)',-30,30,1),
+               ('camera','left_pitch_delta_deg','左Pitch誤差 (度)',-30,30,1),('camera','right_pitch_delta_deg','右Pitch誤差 (度)',-30,30,1),
+               ('camera','right_height_delta_m','右高さ誤差 (m)',-.5,.5,3),('camera','right_forward_delta_m','右前後誤差 (m)',-.5,.5,3),
+               ('capture','jpeg_quality','JPEG品質',1,100,0),('capture','acquisition_s','取得時間 (秒)',0,60,2),
+               ('capture','transmission_s','転送時間 (秒)',0,60,2),('capture','drop_probability','画像欠落率',0,.99,2),
+               ('capture','seed','撮影Seed',0,2147483647,0),('world','seed','地形Seed',0,2147483647,0),
+               ('world','grass_height_m','草高さ (m)',0,.2,3),('world','grass_density','草密度',100,100000,0),
+               ('test','speed_mps','速度 (m/s)',.001,.5,3),('test','step_m','移動距離 (m)',.001,1.5,3),
+               ('test','turn_deg','旋回角 (度)',-180,180,1),('test','turn_rate_degps','旋回速度 (度/秒)',.1,30,1),
+               ('test','stop_s','停止時間 (秒)',0,60,2),('test','repeats','繰り返し',1,10,0)]
         for index,(section,key,label,low,high,decimals) in enumerate(specs):
             field=QDoubleSpinBox() if decimals else QSpinBox()
             field.setRange(low,high)
@@ -42,16 +53,22 @@ class CameraSimTab(QWidget):
         self.combos={}
         for section,key,label,values in [('capture','mode','撮影方式',[('連続','continuous'),('停止後同時','stop'),('停止後順次','sequential')]),
                                         ('world','surface','地面',[('草地（緑）','grass_green'),('草地（乾燥）','grass_dry'),('低模様','low_texture'),('試験フィールド','lab')]),
+                                        ('test','route','走行経路',[('ジグザグ','zigzag'),('往復','return')]),
                                         ('robot','shape','機体形状',[('展開後CAD','deployed'),('展開前CAD','folded'),('簡易形状','simple')])]:
             field=QComboBox()
             for title,value in values:field.addItem(title,value)
             forms[len(self.combos)%2].addRow(label,field);self.combos[(section,key)]=field
         self.timeout_minutes=QSpinBox();self.timeout_minutes.setRange(1,120);self.timeout_minutes.setValue(10)
         forms[1].addRow('自動試験の上限 (分)',self.timeout_minutes)
-        layout.addWidget(group)
+        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(group)
+        scroll.setMinimumHeight(200);scroll.setMaximumHeight(420);layout.addWidget(scroll)
         buttons=QHBoxLayout();self.config_buttons=[]
         for title,fn in [('初期設定を読込',self.reset),('設定ファイル読込',self.open_config),('設定JSON保存',self.export_config)]:
             b=QPushButton(title);b.clicked.connect(fn);buttons.addWidget(b);self.config_buttons.append(b)
+        for title, height, pitch, baseline in [('候補A', .18, 30., .04), ('候補B', .12, 15., .08)]:
+            button=QPushButton(title)
+            button.clicked.connect(lambda _checked=False, h=height, p=pitch, b=baseline:self.apply_preset(h,p,b))
+            buttons.addWidget(button);self.config_buttons.append(button)
         layout.addLayout(buttons)
         actions=QHBoxLayout();self.start_button=QPushButton('Gazebo・RVizを起動');self.start_button.clicked.connect(lambda:self.start(False))
         self.test_button=QPushButton('設定した経路で試験・結果保存');self.test_button.clicked.connect(lambda:self.start(True))
@@ -99,6 +116,15 @@ class CameraSimTab(QWidget):
         for (section,key),field in self.fields.items():config[section][key]=field.value()
         for (section,key),field in self.combos.items():config[section][key]=field.currentData()
         return config
+
+    def apply_preset(self,height,pitch,baseline):
+        if self.config is None:self.reset()
+        if self.config is None:return
+        for key,value in {'height_m':height,'pitch_down_deg':pitch,'baseline_m':baseline,'forward_m':.08,
+                          'width':640,'height':480,'fps':10.,'hfov_deg':90.}.items():
+            self.fields[('camera',key)].setValue(value)
+        self.fields[('capture','jpeg_quality')].setValue(95)
+        self.fields[('test','speed_mps')].setValue(.04)
 
     def reset(self):
         try:self.apply_config(load_config())
