@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -10,12 +11,35 @@ import signal
 import sys
 import uuid
 from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl,Qt
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices,QPainter,QColor
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
     QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea,QLineEdit)
 from simulation_runs import mark_run, filter_rows
 from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results,results_csv,ros_environment
+
+
+class ComparisonBars(QWidget):
+    """Bar chart of measured values; absent data has no bar."""
+    def __init__(self,parent=None):
+        super().__init__(parent);self.rows=[];self.metric='rmse_m';self.setMinimumHeight(150)
+
+    def paintEvent(self,_event):
+        painter=QPainter(self);painter.fillRect(self.rect(),QColor('#f5f7fa'))
+        points=[]
+        for row in self.rows:
+            value=row.get(self.metric)
+            if isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(value) and value>=0:
+                points.append((row['name'],float(value)))
+        if not points:
+            painter.drawText(12,25,'表示できる評価値がありません。');return
+        points=points[:20];maximum=max(value for _,value in points) or 1.
+        bar_width=max(1,(self.width()-40)/len(points));height=max(1,self.height()-50)
+        for index,(name,value) in enumerate(points):
+            x=20+index*bar_width;bar_height=value/maximum*height
+            painter.fillRect(int(x),int(10+height-bar_height),max(1,int(bar_width-4)),max(1,int(bar_height)),QColor('#3679d8'))
+            painter.drawText(int(x),int(self.height()-15),str(index+1))
+        painter.drawText(12,15,f'最大 {maximum:.4g} · 表の順に最大20件')
 
 
 class CameraSimTab(QWidget):
@@ -99,6 +123,12 @@ class CameraSimTab(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
+        chart_row=QHBoxLayout();chart_row.addWidget(QLabel('比較グラフ'))
+        self.chart_metric=QComboBox()
+        for label,key in [('位置RMSE (m)','rmse_m'),('地面セル面積 (m²)','ground_area_m2'),('点群数','cloud_points'),('撮影数','pairs'),('追跡有効率','fraction'),('最終姿勢の古さ (秒)','pose_age_s')]:self.chart_metric.addItem(label,key)
+        self.chart_metric.currentIndexChanged.connect(self.update_chart);chart_row.addWidget(self.chart_metric);layout.addLayout(chart_row)
+        self.chart=ComparisonBars();layout.addWidget(self.chart)
+        self.table.horizontalHeader().sortIndicatorChanged.connect(self.update_chart)
         metrics_note=QLabel('地面セル面積は点群が存在した範囲の指標です。位置RMSEはオドメトリの値です。');metrics_note.setWordWrap(True);layout.addWidget(metrics_note)
         history=QHBoxLayout()
         self.all_results=QComboBox()
@@ -288,6 +318,13 @@ class CameraSimTab(QWidget):
                 if j==0:item.setData(Qt.ItemDataRole.UserRole,row)
                 self.table.setItem(i,j,item)
         self.table.setSortingEnabled(True)
+        self.update_chart()
+
+    def update_chart(self,*_):
+        if not hasattr(self,'chart'):return
+        self.chart.metric=self.chart_metric.currentData()
+        self.chart.rows=[self.table.item(i,0).data(Qt.ItemDataRole.UserRole) for i in range(self.table.rowCount()) if self.table.item(i,0)]
+        self.chart.update()
 
     def selected_result(self):
         item=self.table.item(self.table.currentRow(),0)
