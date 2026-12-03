@@ -47,7 +47,7 @@ class CameraPanelTests(unittest.TestCase):
               {'name':'second','folder':'/b','mode':'continuous','status':'ok','pairs':2,'samples':1,'rmse_m':.1,'project_id':None}]
         with patch('camera_sim_tab.list_results',return_value=rows),patch('camera_sim_tab.filter_rows',side_effect=lambda rows,_:rows):
             self.tab.refresh()
-            self.tab.table.sortItems(3)
+            self.tab.table.sortItems(4)
             self.tab.table.selectRow(0)
             self.assertEqual(self.tab.selected_result()['folder'],'/b')
             self.tab.result_filter.setText('stop')

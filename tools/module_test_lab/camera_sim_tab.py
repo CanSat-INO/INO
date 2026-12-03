@@ -95,7 +95,7 @@ class CameraSimTab(QWidget):
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);layout.addWidget(hint)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
-        self.table=QTableWidget(0,11);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
+        self.table=QTableWidget(0,12);self.table.setHorizontalHeaderLabels(['実行','方式','状況','変更条件','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
@@ -106,7 +106,7 @@ class CameraSimTab(QWidget):
         self.all_results.addItem('全プロジェクト・未分類',True)
         self.all_results.currentIndexChanged.connect(self.refresh)
         history.addWidget(self.all_results)
-        self.result_filter=QLineEdit();self.result_filter.setPlaceholderText('実行名・撮影方式・状態で絞り込み')
+        self.result_filter=QLineEdit();self.result_filter.setPlaceholderText('実行名・方式・状態・条件で絞り込み')
         self.result_filter.textChanged.connect(self.refresh);history.addWidget(self.result_filter)
         for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('保存点群を表示',self.replay_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
@@ -277,10 +277,10 @@ class CameraSimTab(QWidget):
     def refresh(self):
         self.rows=filter_rows(list_results(), self.all_results.currentData())
         needle=self.result_filter.text().strip().casefold()
-        visible=[row for row in self.rows if needle in ' '.join(str(row.get(key,'')) for key in ('name','mode','status')).casefold()]
+        visible=[row for row in self.rows if needle in ' '.join(str(row.get(key,'')) for key in ('name','mode','status','conditions')).casefold()]
         self.table.setSortingEnabled(False);self.table.setRowCount(len(visible))
         for i,row in enumerate(visible):
-            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],row.get('fraction'),row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
+            values=[row['name'],row['mode'],row['status'],row.get('conditions'),row['pairs'],row['samples'],row.get('fraction'),row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
             for j,value in enumerate(values):
                 item=QTableWidgetItem()
                 if isinstance(value,(int,float)) and not isinstance(value,bool):item.setData(Qt.ItemDataRole.DisplayRole,value)
