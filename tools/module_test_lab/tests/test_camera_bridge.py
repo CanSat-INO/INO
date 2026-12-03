@@ -33,6 +33,22 @@ class CameraBridgeTests(unittest.TestCase):
             result['completed']=False;(folder/'result.json').write_text(json.dumps(result))
             self.assertEqual(list_results(root)[0]['status'],'未完了')
 
+    def test_comparison_case_uses_parent_project_manifest(self):
+        from simulation_runs import mark_run, filter_rows
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,{'CANSAT_LAB_PROJECT_ID':'a'*32}):
+            root=Path(temp); parent=root/'logs'/'suite'; case=parent/'comparison'/'case-0001'
+            case.mkdir(parents=True);mark_run(parent,'stereo-comparison')
+            (case.parent/'summary.json').write_text(json.dumps({'cases':[{'folder':case.name,'changes':{'camera.baseline_m':.04}}]}))
+            (case/'result.json').write_text(json.dumps({'completed': True,'matched_samples': 12,
+                'tracking_valid_fraction': 1,'final_pose_age_s': 0,'cloud_points': 24}))
+            rows=filter_rows(list_results(root),False)
+            actual=next(row for row in rows if row['name']=='suite/case-0001')
+            self.assertEqual(actual['project_id'],'a'*32)
+            self.assertEqual(actual['cloud_points'],24)
+            self.assertIn('camera.baseline_m',actual['conditions'])
+            with patch.dict(os.environ,{'CANSAT_LAB_PROJECT_ID':'b'*32}):
+                self.assertEqual(filter_rows(list_results(root),False),[])
+
     def test_incomplete_json_and_external_symlink_are_ignored(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);logs=root/'logs';logs.mkdir();broken=logs/'broken';broken.mkdir();(broken/'result.json').write_text('{')

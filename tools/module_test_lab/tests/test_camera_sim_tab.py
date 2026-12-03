@@ -37,10 +37,40 @@ class CameraPanelTests(unittest.TestCase):
         self.tab.obstacles['cones'].setPlainText('broken')
         with self.assertRaises(ValueError):self.tab.collect()
 
+    def test_comparison_graph_renders_with_missing_and_valid_metrics(self):
+        self.tab.chart.rows=[{'name':'valid','rmse_m':.2}, {'name':'missing','rmse_m':None}]
+        self.tab.chart.metric_key='rmse_m'
+        self.tab.resize(1280,1000)
+        self.tab.show()
+        self.app.processEvents()
+        self.assertFalse(self.tab.chart.grab().isNull())
+
     def test_not_ready_until_config_is_loaded(self):
         self.assertFalse(self.tab.start_button.isEnabled())
         self.assertFalse(self.tab.test_button.isEnabled())
         self.assertFalse(self.tab.stop_button.isEnabled())
+
+    def test_sorted_and_filtered_selection_keeps_correct_result(self):
+        rows=[{'name':'first','folder':'/a','mode':'stop','status':'ok','pairs':10,'samples':1,'rmse_m':2.,'project_id':None},
+              {'name':'second','folder':'/b','mode':'continuous','status':'ok','pairs':2,'samples':1,'rmse_m':.1,'project_id':None}]
+        with patch('camera_sim_tab.list_results',return_value=rows),patch('camera_sim_tab.filter_rows',side_effect=lambda rows,_:rows):
+            self.tab.refresh()
+            self.tab.table.sortItems(4)
+            self.tab.table.selectRow(0)
+            self.assertEqual(self.tab.selected_result()['folder'],'/b')
+            self.tab.result_filter.setText('stop')
+            self.assertEqual(self.tab.table.rowCount(),1)
+            self.tab.table.selectRow(0)
+            self.assertEqual(self.tab.selected_result()['folder'],'/a')
+
+    def test_missing_saved_cloud_does_not_launch_process(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as temp:
+            self.tab.rows=[{'folder':temp}]
+            with patch.object(self.tab,'selected_result',return_value=self.tab.rows[0]), patch.object(self.tab,'error') as error:
+                self.tab.replay_result()
+            error.assert_called_once()
+            self.assertIsNone(self.tab.process)
 
     def test_stop_never_signals_process_group_zero(self):
         proc=Mock();proc.state.return_value=QProcess.Starting;proc.processId.return_value=0

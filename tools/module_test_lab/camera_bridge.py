@@ -46,7 +46,8 @@ def read_json(path, limit=2_000_000):
 def list_results(package=PACKAGE):
     root=(package/'logs').resolve(); rows=[]
     if not root.exists():return rows
-    for path in root.glob('*/result.json'):
+    paths = list(root.glob('*/result.json')) + list(root.glob('*/comparison/case-*/result.json'))
+    for path in paths:
         if not path.resolve().is_relative_to(root):continue
         try:
             data=read_json(path)
@@ -63,8 +64,22 @@ def list_results(package=PACKAGE):
                 status='完了・追跡喪失または遅延（要確認）'
             else:
                 status='完了・追跡継続の目安を満たす'
-            rows.append({'folder':str(path.parent),'name':path.parent.name,'mode':data.get('mode',''),
-                         'status':status,'pairs':data.get('image_pairs',0),'samples':samples,
+            folder=path.parent
+            owner_folder=folder.parent.parent if folder.parent.name=='comparison' else folder
+            display_name=f'{owner_folder.name}/{folder.name}' if owner_folder != folder else folder.name
+            conditions = ''
+            if owner_folder != folder:
+                try:
+                    summary = read_json(folder.parent/'summary.json')
+                    entry = next((item for item in summary.get('cases', [])
+                                  if isinstance(item, dict) and item.get('folder') == folder.name), None)
+                    if entry is not None:
+                        conditions = json.dumps(entry.get('changes', {}), ensure_ascii=False, sort_keys=True)
+                except (OSError, ValueError, TypeError):
+                    pass  # The completed result remains visible if the batch was interrupted.
+
+            rows.append({'folder':str(folder),'owner_folder':str(owner_folder),'name':display_name,'mode':data.get('mode',''),
+                         'status':status,'conditions':conditions,'pairs':data.get('image_pairs',0),'samples':samples,
                          'fraction':fraction,'rmse_m':data.get('position_rmse_m'),
                          'ground_area_m2':data.get('observed_ground_grid_area_m2'),
                          'cloud_points':data.get('cloud_points'), 'pose_age_s':age,
@@ -83,6 +98,6 @@ def list_results(package=PACKAGE):
 
 def results_csv(rows):
     stream=io.StringIO(newline='')
-    fields=['name','mode','status','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s','ground_area_m2','cloud_points','pose_age_s','project_id']
+    fields=['name','mode','status','conditions','pairs','samples','fraction','rmse_m','moving_captures','stereo_skew_s','ground_area_m2','cloud_points','pose_age_s','project_id']
     writer=csv.DictWriter(stream,fieldnames=fields,extrasaction='ignore');writer.writeheader();writer.writerows(rows)
     return stream.getvalue()

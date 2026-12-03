@@ -3,25 +3,49 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime
 import json
+import math
 import os
 import re
 from pathlib import Path
 import signal
 import sys
 import uuid
-from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl,Qt
+from PySide6.QtGui import QDesktopServices,QPainter,QColor
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
-    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea)
+    QFileDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QScrollArea,QLineEdit)
 from simulation_runs import mark_run, filter_rows
 from camera_bridge import PACKAGE,load_config,save_config,read_json,list_results,results_csv,ros_environment
+
+
+class ComparisonBars(QWidget):
+    """Bar chart of measured values; absent data has no bar."""
+    def __init__(self,parent=None):
+        super().__init__(parent);self.rows=[];self.metric_key='rmse_m';self.setMinimumHeight(150)
+
+    def paintEvent(self,_event):
+        painter=QPainter(self);painter.fillRect(self.rect(),QColor('#f5f7fa'))
+        points=[]
+        for row in self.rows:
+            value=row.get(self.metric_key)
+            if isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(value) and value>=0:
+                points.append((row['name'],float(value)))
+        if not points:
+            painter.drawText(12,25,'表示できる評価値がありません。');return
+        points=points[:20];maximum=max(value for _,value in points) or 1.
+        bar_width=max(1,(self.width()-40)/len(points));height=max(1,self.height()-50)
+        for index,(name,value) in enumerate(points):
+            x=20+index*bar_width;bar_height=value/maximum*height
+            painter.fillRect(int(x),int(10+height-bar_height),max(1,int(bar_width-4)),max(1,int(bar_height)),QColor('#3679d8'))
+            painter.drawText(int(x),int(self.height()-15),str(index+1))
+        painter.drawText(12,15,f'最大 {maximum:.4g} · 表の順に最大20件')
 
 
 class CameraSimTab(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.config=None;self.runtime=None;self.process=None;self.stopping=False;self.rows=[];self.log_file=None
+        self.config=None;self.runtime=None;self.process=None;self.stopping=False;self.replaying=False;self.rows=[];self.log_file=None
         layout=QVBoxLayout(self)
         heading=QLabel('Gazebo カメラ試験'); heading.setStyleSheet('font-size:18px;font-weight:bold;');layout.addWidget(heading)
         note=QLabel('Gazeboの左右画像・撮影方式・ステレオSLAMを試します。仮想CAN・本番ファームウェアとは独立した試験です。設定は実行ごとに保存します。')
@@ -81,13 +105,30 @@ class CameraSimTab(QWidget):
         self.stop_button=QPushButton('停止');self.stop_button.clicked.connect(self.stop);self.stop_button.setEnabled(False)
         for b in (self.start_button,self.test_button,self.stop_button):actions.addWidget(b)
         layout.addLayout(actions)
+        comparison=QGroupBox('条件比較');comparison_layout=QVBoxLayout(comparison)
+        self.matrix=QPlainTextEdit('{"camera.baseline_m": [0.04, 0.08], "camera.pitch_down_deg": [15, 30]}')
+        self.matrix.setMaximumHeight(70);comparison_layout.addWidget(self.matrix)
+        row=QHBoxLayout();self.compare_mode=QComboBox()
+        self.compare_mode.addItem('全組み合わせ','grid');self.compare_mode.addItem('一因子','one-factor')
+        self.case_count=QLabel();self.matrix.textChanged.connect(self.update_case_count)
+        self.compare_mode.currentIndexChanged.connect(self.update_case_count)
+        row.addWidget(self.compare_mode);row.addWidget(self.case_count)
+        self.compare_button=QPushButton('比較試験を実行');self.compare_button.clicked.connect(self.start_comparison)
+        row.addWidget(self.compare_button);comparison_layout.addLayout(row);layout.addWidget(comparison)
+        self.update_case_count()
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);layout.addWidget(hint)
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.addWidget(self.status)
-        self.table=QTableWidget(0,11);self.table.setHorizontalHeaderLabels(['実行','方式','状況','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
+        self.table=QTableWidget(0,12);self.table.setHorizontalHeaderLabels(['実行','方式','状況','変更条件','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
+        chart_row=QHBoxLayout();chart_row.addWidget(QLabel('比較グラフ'))
+        self.chart_metric=QComboBox()
+        for label,key in [('位置RMSE (m)','rmse_m'),('地面セル面積 (m²)','ground_area_m2'),('点群数','cloud_points'),('撮影数','pairs'),('追跡有効率','fraction'),('最終姿勢の古さ (秒)','pose_age_s')]:self.chart_metric.addItem(label,key)
+        self.chart_metric.currentIndexChanged.connect(self.update_chart);chart_row.addWidget(self.chart_metric);layout.addLayout(chart_row)
+        self.chart=ComparisonBars();layout.addWidget(self.chart)
+        self.table.horizontalHeader().sortIndicatorChanged.connect(self.update_chart)
         metrics_note=QLabel('地面セル面積は点群が存在した範囲の指標です。位置RMSEはオドメトリの値です。');metrics_note.setWordWrap(True);layout.addWidget(metrics_note)
         history=QHBoxLayout()
         self.all_results=QComboBox()
@@ -95,7 +136,9 @@ class CameraSimTab(QWidget):
         self.all_results.addItem('全プロジェクト・未分類',True)
         self.all_results.currentIndexChanged.connect(self.refresh)
         history.addWidget(self.all_results)
-        for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('比較CSV保存',self.export_results)]:
+        self.result_filter=QLineEdit();self.result_filter.setPlaceholderText('実行名・方式・状態・条件で絞り込み')
+        self.result_filter.textChanged.connect(self.refresh);history.addWidget(self.result_filter)
+        for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('保存点群を表示',self.replay_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
         layout.addLayout(history)
         self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600);self.log.setMaximumHeight(140);layout.addWidget(self.log)
@@ -155,6 +198,41 @@ class CameraSimTab(QWidget):
             try:Path(path).write_text(json.dumps(self.collect(),ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
             except Exception as e:self.error(e)
 
+    def update_case_count(self):
+        try:
+            values=json.loads(self.matrix.toPlainText())
+            if not isinstance(values,dict) or not values or not all(isinstance(v,list) and v for v in values.values()):raise ValueError()
+            lengths=[len(value) for value in values.values()]
+            count=__import__('math').prod(lengths) if self.compare_mode.currentData()=='grid' else sum(lengths)
+            self.case_count.setText(f'{count} ケース')
+        except (ValueError,TypeError):self.case_count.setText('比較条件を確認してください')
+
+    def start_comparison(self):
+        if self.active():return
+        try:
+            matrix=json.loads(self.matrix.toPlainText())
+            if not isinstance(matrix,dict) or not matrix or not all(isinstance(v,list) and v for v in matrix.values()):
+                raise ValueError('比較条件は項目名と値の配列で指定してください。')
+            folder=PACKAGE/'logs'/('lab-compare-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
+            config_path,_=save_config(self.collect(),folder)
+            mark_run(folder,'stereo-comparison')
+            self.runtime=folder;self.replaying=True;self.stopping=False
+            args=[str(PACKAGE/'scripts/compare_custom.sh'),'--config',str(config_path),
+                  '--matrix',json.dumps(matrix,ensure_ascii=False),'--mode',self.compare_mode.currentData(),
+                  '--out',str(folder/'comparison'),'--wall-timeout',str(self.timeout_minutes.value()*60)]
+            proc=QProcess(self);self.process=proc;env=QProcessEnvironment()
+            for key,value in ros_environment().items():env.insert(key,value)
+            proc.setProcessEnvironment(env);proc.setWorkingDirectory(str(PACKAGE))
+            proc.setProcessChannelMode(QProcess.MergedChannels);proc.readyReadStandardOutput.connect(self.output)
+            proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
+            self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
+            self.log.clear();self.status.setText('比較試験を開始します。ケースごとの結果を保存します。')
+            for button in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):button.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
+            self.stop_button.setEnabled(True)
+            proc.start('/usr/bin/setsid',['/bin/bash',*args])
+        except (ValueError,OSError,TypeError) as error:self.error(error)
+
     def start(self,experiment=False,extra=()):
         if self.active():return
         try:
@@ -163,7 +241,7 @@ class CameraSimTab(QWidget):
             folder=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
             config_path,checked=save_config(self.collect(),folder)
             mark_run(folder, "stereo")
-            self.runtime=folder
+            self.runtime=folder;self.replaying=False
             (folder/'lab-request.json').write_text(json.dumps({'kind':'experiment' if experiment else 'interactive',
                 'wall_timeout_s':self.timeout_minutes.value()*60 if experiment else None, 'stereo_max_disparity':self.max_disparity.value()},indent=2),encoding='utf-8')
             if experiment:args=[str(PACKAGE/'scripts/experiment.sh'),'--config',str(config_path),'--runtime',str(folder),'--wall-timeout',str(self.timeout_minutes.value()*60),'--stereo-max-disparity',str(self.max_disparity.value()),*extra]
@@ -177,8 +255,8 @@ class CameraSimTab(QWidget):
             proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
-            for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(False)
+            for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             # A process group owned by this panel, never a global pkill/ROS stop.
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
@@ -211,15 +289,15 @@ class CameraSimTab(QWidget):
         if self.log_file:self.log_file.close();self.log_file=None
         self.status.setText(('停止しました。' if self.stopping else f'終了コード {code}。')+' 結果一覧・ログを確認してください。')
         self.stop_button.setEnabled(False)
-        for b in (*self.config_buttons,self.start_button,self.test_button):b.setEnabled(True)
-        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity):field.setEnabled(True)
+        for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(True)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(True)
         self.refresh()
 
     def process_error(self,error):
         if error==QProcess.FailedToStart:self.finished(-1,QProcess.CrashExit)
 
     def poll(self):
-        if not self.active() or self.stopping or self.runtime is None:return
+        if not self.active() or self.stopping or self.runtime is None or self.replaying:return
         path=self.runtime/'slam-status.json'
         try:
             data=read_json(path)
@@ -227,14 +305,58 @@ class CameraSimTab(QWidget):
         except (OSError,ValueError):pass
 
     def refresh(self):
-        self.rows=filter_rows(list_results(), self.all_results.currentData());self.table.setRowCount(len(self.rows))
-        for i,row in enumerate(self.rows):
-            values=[row['name'],row['mode'],row['status'],row['pairs'],row['samples'],row.get('fraction'),f"{row['rmse_m']:.4f}" if isinstance(row['rmse_m'],(int,float)) else row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
-            for j,value in enumerate(values):self.table.setItem(i,j,QTableWidgetItem('' if value is None else str(value)))
+        self.rows=filter_rows(list_results(), self.all_results.currentData())
+        needle=self.result_filter.text().strip().casefold()
+        visible=[row for row in self.rows if needle in ' '.join(str(row.get(key,'')) for key in ('name','mode','status','conditions')).casefold()]
+        self.table.setSortingEnabled(False);self.table.setRowCount(len(visible))
+        for i,row in enumerate(visible):
+            values=[row['name'],row['mode'],row['status'],row.get('conditions'),row['pairs'],row['samples'],row.get('fraction'),row['rmse_m'],row.get('ground_area_m2'),row.get('cloud_points'),row.get('pose_age_s'),row['project_id'] or '未分類']
+            for j,value in enumerate(values):
+                item=QTableWidgetItem()
+                if isinstance(value,(int,float)) and not isinstance(value,bool):item.setData(Qt.ItemDataRole.DisplayRole,value)
+                else:item.setText('' if value is None else str(value))
+                if j==0:item.setData(Qt.ItemDataRole.UserRole,row)
+                self.table.setItem(i,j,item)
+        self.table.setSortingEnabled(True)
+        self.update_chart()
+
+    def update_chart(self,*_):
+        if not hasattr(self,'chart'):return
+        self.chart.metric_key=self.chart_metric.currentData()
+        self.chart.rows=[self.table.item(i,0).data(Qt.ItemDataRole.UserRole) for i in range(self.table.rowCount()) if self.table.item(i,0)]
+        self.chart.update()
+
+    def selected_result(self):
+        item=self.table.item(self.table.currentRow(),0)
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def open_result(self):
-        index=self.table.currentRow()
-        if 0<=index<len(self.rows):QDesktopServices.openUrl(QUrl.fromLocalFile(self.rows[index]['folder']))
+        row=self.selected_result()
+        if row:QDesktopServices.openUrl(QUrl.fromLocalFile(row['folder']))
+
+    def replay_result(self):
+        if self.active():return
+        row=self.selected_result()
+        if row is None:
+            self.error(ValueError('結果を選択してください。'));return
+        folder=Path(row['folder']).resolve()
+        root=(PACKAGE/'logs').resolve()
+        cloud=folder/'cloud.npz'
+        if not folder.is_relative_to(root) or cloud.is_symlink() or not cloud.is_file():
+            self.error(ValueError('保存点群が見つかりません。'));return
+        self.runtime=folder;self.replaying=True;self.stopping=False
+        proc=QProcess(self);self.process=proc
+        env=QProcessEnvironment()
+        for key,value in ros_environment().items():env.insert(key,value)
+        proc.setProcessEnvironment(env);proc.setWorkingDirectory(str(PACKAGE))
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.readyReadStandardOutput.connect(self.output)
+        proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
+        self.log.clear();self.status.setText('保存点群の表示を起動中。座標系が未記録の旧結果はCLIで指定してください。')
+        for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode):field.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        proc.start('/usr/bin/setsid',['/bin/bash',str(PACKAGE/'scripts/replay.sh'),str(cloud)])
 
     def export_results(self):
         path,_=QFileDialog.getSaveFileName(self,'カメラ比較CSV','camera-results.csv','CSV (*.csv)')
