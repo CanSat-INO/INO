@@ -270,7 +270,7 @@ class RunLifecycle(unittest.TestCase):
             worker = folder / "controller"
             ready = folder / "worker-ready"
             pid_file = folder / "descendant-pid"
-            worker.write_text(f"""#!{sys.executable}
+            worker.write_text(rf"""#!{sys.executable}
 from pathlib import Path
 import signal
 import subprocess
@@ -320,9 +320,12 @@ else:
             self.assertIn(".incomplete-trial/controller.stdout.log", {item.path for item in run.artifacts})
             self.assertTrue((out / ".incomplete-trial/controller.stdout.log").is_file())
             status = Path("/proc") / pid_file.read_text() / "stat"
-            if status.exists():
+            try:
                 # An orphan zombie can await reaping by the host's init.
-                self.assertEqual(status.read_text().split(") ", 1)[1].split()[0], "Z")
+                state = status.read_text().split(") ", 1)[1].split()[0]
+            except FileNotFoundError:
+                state = "Z"
+            self.assertEqual(state, "Z")
 
 
 if __name__ == "__main__":
