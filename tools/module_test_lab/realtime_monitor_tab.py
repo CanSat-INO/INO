@@ -188,10 +188,18 @@ class RealtimeMonitorTab(QWidget):
         self._ros_started_at = None
         self._ros_last_receive = None
         self._ros_error = None
+        self._ws_receiver = None
+        self._ws_last_receive = None
+        self._ws_started_at = None
+        self._ws_error = None
 
         self._ros_watchdog = QTimer(self)
         self._ros_watchdog.setInterval(500)
         self._ros_watchdog.timeout.connect(self._update_ros_status)
+
+        self._ws_watchdog = QTimer(self)
+        self._ws_watchdog.setInterval(500)
+        self._ws_watchdog.timeout.connect(self._update_ws_status)
 
         self.timer = QTimer(self)
         self.timer.setInterval(200)
@@ -207,8 +215,8 @@ class RealtimeMonitorTab(QWidget):
         layout.addWidget(title)
 
         notice = QLabel(
-            "模擬データとROS 2（Gazebo）テレメトリに対応しています。"
-            "USB・TWELITE・実機からの受信には未対応です。"
+            "模擬データ・ROS 2（Gazebo）・ローカル地上局WebSocketに対応。"
+            "TWELITE実機との通信互換性は未検証です。"
         )
         notice.setWordWrap(True)
         layout.addWidget(notice)
@@ -253,11 +261,14 @@ class RealtimeMonitorTab(QWidget):
         self.stop_button = QPushButton("停止")
         self.ros_start_button = QPushButton("ROS 2受信開始")
         self.ros_stop_button = QPushButton("ROS 2受信停止")
+        self.ws_start_button = QPushButton("今回の地上局（WS）開始")
+        self.ws_stop_button = QPushButton("今回の地上局（WS）停止")
         self.save_button = QPushButton("CSV保存…")
         self.clear_button = QPushButton("記録クリア…")
 
         self.stop_button.setEnabled(False)
         self.ros_stop_button.setEnabled(False)
+        self.ws_stop_button.setEnabled(False)
 
         for button in (
             self.start_button, self.stop_button,
@@ -268,6 +279,11 @@ class RealtimeMonitorTab(QWidget):
 
         layout.addLayout(controls)
 
+        ws_controls = QHBoxLayout()
+        ws_controls.addWidget(self.ws_start_button)
+        ws_controls.addWidget(self.ws_stop_button)
+        layout.addLayout(ws_controls)
+
         self.plot = LiveTelemetryPlot(self)
         layout.addWidget(self.plot, 1)
 
@@ -275,6 +291,8 @@ class RealtimeMonitorTab(QWidget):
         self.stop_button.clicked.connect(self.stop_demo)
         self.ros_start_button.clicked.connect(self.start_ros)
         self.ros_stop_button.clicked.connect(self.stop_ros)
+        self.ws_start_button.clicked.connect(self.start_ws)
+        self.ws_stop_button.clicked.connect(self.stop_ws)
         self.save_button.clicked.connect(self.save_csv)
         self.clear_button.clicked.connect(self.clear_session)
 
@@ -347,8 +365,125 @@ class RealtimeMonitorTab(QWidget):
             "データ元：" + record["source"]
         )
 
+
+    def start_ws(self):
+        if (
+            self._ws_receiver is not None
+            or self._ros_receiver is not None
+            or self.timer.isActive()
+        ):
+            return
+
+        if self.samples:
+            self.status_label.setText(
+                "既存記録があります。CSV保存後、記録クリアしてください。"
+            )
+            return
+
+        from ground_station_ws_receiver import (
+            GroundStationWebSocketReceiver,
+        )
+
+        receiver = GroundStationWebSocketReceiver(self)
+        self._ws_receiver = receiver
+        self._session_mode = "ws"
+        self._ws_started_at = time.monotonic()
+        self._ws_last_receive = None
+        self._ws_error = None
+
+        receiver.sample_ready.connect(self._on_ws_sample)
+        receiver.status_changed.connect(self._on_ws_status)
+        receiver.error_occurred.connect(self._on_ws_error)
+
+        self.start_button.setEnabled(False)
+        self.ros_start_button.setEnabled(False)
+        self.ws_start_button.setEnabled(False)
+        self.ws_stop_button.setEnabled(True)
+
+        self._ws_watchdog.start()
+        receiver.start(port=8080)
+
+    def stop_ws(self):
+        receiver = self._ws_receiver
+        if receiver is None:
+            return
+
+        self._ws_receiver = None
+        self._ws_watchdog.stop()
+        receiver.close()
+        receiver.deleteLater()
+
+        self.start_button.setEnabled(True)
+        self.ros_start_button.setEnabled(True)
+        self.ws_start_button.setEnabled(True)
+        self.ws_stop_button.setEnabled(False)
+        self.status_label.setText(
+            "地上局受信停止｜最終受信値を表示"
+        )
+
+    def _on_ws_sample(self, record):
+        receiver = self._ws_receiver
+        if receiver is None or not receiver.active:
+            return
+
+        try:
+            self.push_sample(record)
+        except (ValueError, TypeError, KeyError) as exc:
+            self.status_label.setText(
+                "地上局データが不正: " + str(exc)
+            )
+            return
+
+        self._ws_last_receive = time.monotonic()
+        self._ws_error = None
+        self.status_label.setText(
+            "地上局WebSocket受信中｜実機互換性未検証"
+        )
+
+    def _on_ws_status(self, message):
+        if self._ws_receiver is not None:
+            if self._ws_error is None:
+                self.status_label.setText(message)
+
+    def _on_ws_error(self, message):
+        if self._ws_receiver is not None:
+            self._ws_error = message
+            self.status_label.setText(message)
+
+    def _update_ws_status(self):
+        receiver = self._ws_receiver
+        if (
+            receiver is None
+            or not receiver.active
+            or self._ws_error is not None
+        ):
+            return
+
+        latest = (
+            self._ws_last_receive
+            if self._ws_last_receive is not None
+            else self._ws_started_at
+        )
+
+        if latest is None:
+            return
+
+        if time.monotonic() - latest >= 2.0:
+            if self._ws_last_receive is None:
+                self.status_label.setText(
+                    "地上局待機中｜2秒以上データ未受信"
+                )
+            else:
+                self.status_label.setText(
+                    "地上局受信タイムアウト｜数値は最終受信値"
+                )
+
     def start_ros(self):
-        if self._ros_receiver is not None or self.timer.isActive():
+        if (
+            self._ros_receiver is not None
+            or self.timer.isActive()
+            or self._ws_receiver is not None
+        ):
             return
 
         if self.samples:
@@ -375,6 +510,7 @@ class RealtimeMonitorTab(QWidget):
         self.start_button.setEnabled(False)
         self.ros_start_button.setEnabled(False)
         self.ros_stop_button.setEnabled(True)
+        self.ws_start_button.setEnabled(False)
 
         self.status_label.setText(
             "ROS 2受信待機中｜/bench/events"
@@ -431,6 +567,7 @@ class RealtimeMonitorTab(QWidget):
         self.stop_button.setEnabled(False)
         self.ros_start_button.setEnabled(True)
         self.ros_stop_button.setEnabled(False)
+        self.ws_start_button.setEnabled(True)
 
         self.status_label.setText(
             self._ros_error or
@@ -465,7 +602,11 @@ class RealtimeMonitorTab(QWidget):
                 )
 
     def clear_session(self):
-        if self.timer.isActive() or self._ros_receiver is not None:
+        if (
+            self.timer.isActive()
+            or self._ros_receiver is not None
+            or self._ws_receiver is not None
+        ):
             self.status_label.setText(
                 "受信を停止してから記録をクリアしてください"
             )
@@ -504,7 +645,11 @@ class RealtimeMonitorTab(QWidget):
         self.status_label.setText("停止中｜記録なし")
 
     def start_demo(self):
-        if self.timer.isActive() or self._ros_receiver is not None:
+        if (
+            self.timer.isActive()
+            or self._ros_receiver is not None
+            or self._ws_receiver is not None
+        ):
             return
 
         if self.samples and self._session_mode != "demo":
@@ -515,6 +660,7 @@ class RealtimeMonitorTab(QWidget):
 
         self._session_mode = "demo"
         self.ros_start_button.setEnabled(False)
+        self.ws_start_button.setEnabled(False)
         self.status_label.setText(
             "模擬データ生成中｜実機未接続"
         )
@@ -545,6 +691,7 @@ class RealtimeMonitorTab(QWidget):
     def stop_demo(self):
         self.timer.stop()
         self.ros_start_button.setEnabled(True)
+        self.ws_start_button.setEnabled(True)
         self.start_button.setEnabled(True)
         self.stop_button.setEnabled(False)
         self.status_label.setText(
@@ -608,5 +755,9 @@ class RealtimeMonitorTab(QWidget):
                 event.ignore()
                 return
 
+        self._ws_watchdog.stop()
+        if self._ws_receiver is not None:
+            self._ws_receiver.close()
+            self._ws_receiver = None
         self._ros_watchdog.stop()
         super().closeEvent(event)
