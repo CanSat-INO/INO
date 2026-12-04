@@ -107,3 +107,16 @@ Windowsバッチは構文・パス解決を確認済み。Gazebo/RVizの通常GU
 人が操作する一連の確認は別途必要。
 
 Test Labでの操作は [カメラ試験ガイド](../../../tools/module_test_lab/README_CAMERA_SIM_JA.md) を参照。
+
+## 保存点群を再表示
+
+`cloud.npz` が保存された試験結果は、Gazeboを起動せず別端末で再配信できる。リポジトリ直下から同じROSドメインを使い、Zenohルーターのある環境で実行する。
+
+```sh
+export ROS_DOMAIN_ID=64
+source scripts/sim-environment.sh
+ino_sim_wait
+/usr/bin/python3 ros2_ws/src/ino_camera_sim/tools/replay_cloud.py /path/to/run/cloud.npz
+```
+
+RVizのFixed Frameを保存した点群の座標系に設定し、PointCloud2の `/cloud_map` を表示する。新しい結果は取得したPointCloud2の座標系を `cloud.npz` に含む。古いファイルに座標系がない場合は、別に保存された元の情報から確認したうえで `--frame map` のように指定する。座標系が不明なまま表示を進めない。点群はステレオSLAMの出力であり、形状・色・実機精度を保証するものではない。再配信ではXYZのみを扱う。

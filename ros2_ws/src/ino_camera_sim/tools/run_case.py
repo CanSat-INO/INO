@@ -20,11 +20,15 @@ p.add_argument('--gui',action='store_true')
 p.add_argument('--runtime',help='Unique run directory supplied by a controller')
 p.add_argument('--config',default=str(ROOT/'config/design.yaml'))
 p.add_argument('--wall-timeout',type=float)
-p.add_argument('--stereo-max-disparity',type=int,default=128)
+p.add_argument('--stereo-max-disparity',type=int)
 p.add_argument('--set',action='append',default=[])
 a=p.parse_args()
 cfg=load(a.config,a.set)
 if a.mode:cfg['capture']['mode']=a.mode
+if a.stereo_max_disparity is not None:
+    cfg=load(a.config,[*a.set,f'stereo.max_disparity={a.stereo_max_disparity}'])
+    if a.mode:cfg['capture']['mode']=a.mode
+a.stereo_max_disparity=cfg['stereo']['max_disparity']
 out=ROOT/'logs'/f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{cfg["world"]["surface"]}-{cfg["capture"]["mode"]}-{uuid.uuid4().hex[:4]}'
 if a.runtime:
     out=Path(a.runtime).resolve()
@@ -56,7 +60,7 @@ with (out/'launch.log').open('w') as log,(out/'evaluation.log').open('w') as evi
     try:
         ev_cmd=[sys.executable,str(ROOT/'tools/evaluate.py'),'--output',str(out),'--config',str(out/'requested.yaml'),'--mode',cfg['capture']['mode']]
         if a.wall_timeout:ev_cmd+=['--wall-timeout',str(a.wall_timeout)]
-        ev=subprocess.Popen(ev_cmd,stdout=evidence,stderr=subprocess.STDOUT,start_new_session=True)
+        ev=subprocess.Popen(['bash','-c','source scripts/environment.sh && ino_sim_wait && exec "$@"','evaluator',*ev_cmd], cwd=ROOT, stdout=evidence,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+max(115,duration*2+60)
         if a.wall_timeout:deadline=time.monotonic()+a.wall_timeout+30
         while ev.poll() is None:

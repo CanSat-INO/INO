@@ -1,3 +1,5 @@
+stereo:
+  max_disparity: 128
 camera:
   baseline_m: 0.08
   height_m: 0.12
