@@ -48,7 +48,7 @@ ros2 run ino_virtual_client probe --ros-args -p use_sim_time:=true
 | /virtual/capture | std_srvs/Trigger。直近の同期ペアを保存し、Capture IDと保存先を返す |
 | /cmd_vel | geometry_msgs/Twist。drive:=true のセッションでGazeboへ転送 |
 
-撮影要求は直近の新鮮な同期フレームを保存する。露光開始をトリガーする機材の模擬は未実装。結果には左右PNG、CameraInfoのROSシリアライズデータ、時刻JSONを保存する。camera_fps、imu_hz、disable（カンマ区切りのブリッジ名）、topics（YAML形式のリマップ）、config（既存地上設定ファイル）を起動引数で指定できる。画像購読にはセンサー向けQoSを使用する。QoS・生成元の切替、GNSS・地磁気・気圧・機構状態は未実装。
+撮影要求は直近の新鮮な同期フレームを保存する。露光開始をトリガーする機材の模擬は未実装。結果には左右PNG、CameraInfoのROSシリアライズデータ、時刻JSONを保存する。camera_fps、imu_hz、disable（カンマ区切りのブリッジ名）、topics（YAML形式のリマップ）、config（既存地上設定ファイル）を起動引数で指定できる。画像購読にはセンサー向けQoSを使用する。取得可能なSDK入力と未取得項目は [SDK開発ガイド](INO_SDK.md) を参照。
 
 ## 記録・再生
 
@@ -56,13 +56,7 @@ ros2 run ino_virtual_client probe --ros-args -p use_sim_time:=true
 
 ## 担当別の入口
 
-- 画像処理は外部ワークスペースで左右画像、CameraInfo、IMU、推定オドメトリ、TF、Clockを使える。視差・点群・地図などの生成ノードは各担当が実装する。
-- Cameraは外部ROSから同期画像とCapture IDを取得できる。機体側C++ひな形へのアダプターと仮想通信は今後の作業。
-- DriveはCLIで走行ブリッジを有効にしたセッションで、外部ROSから仮想機体へ指令できる。機体側C++の接続と機構動作は今後の作業。
-- Mainは既存の降下SIL接続例で仮想入力を試せる。Mainひな形、Camera/Drive応答、CAN・TWELITEを束ねる交換機構は今後の作業。
-- 地上局の仮想テレメトリ・Wi-Fi画像への接続は今後の作業。
-
-既存の地上自律走行とカメラ試験は、RTAB-Mapを使う比較用の入口として利用できる。
+Main・Drive・CameraのSDKひな形とExternalベンチの起動方法、Visionの入力は [SDK開発ガイド](INO_SDK.md) にまとめている。撮影要求は最新の同期フレームを保存する。論理展開は物理機構を動かさない。
 
 ## 正式環境での確認
 

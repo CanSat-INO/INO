@@ -73,3 +73,19 @@ UbuntuのシステムPython、NumPy、PyYAML、C++17対応g++を使用。ROS、G
 ## 後続PR
 
 担当コードの版間比較、Module Test LabへのGUI入口、標準Gazebo・竹崎の共通試験契約への接続は後続。REGULUSの機体・ロケット放出は未実装。本番の落下・着地検知はMain担当者が実装する。
+
+## 実行状態と中断
+
+従来の引数と成功時のCSV・JSON・worker形式を利用できる。開始時に新規の出力フォルダを作り、そこへ [共通試験契約](../../docs/trial_contract.md) の `trial-run.json` を保存する。準備中に全シナリオ・Seedの設定とセンサー条件を検証してから、Controllerをビルドまたは読み込む。ビルドの出力は `build.log`、各試験の出力は従来どおり `controller.stdout.log` と `controller.stderr.log` を参照する。
+
+```bash
+/usr/bin/python3 tools/sim_trials/run.py --controller reference-mission \
+  --scenario crane --seed 27 --seed 33 --out /tmp/ino-batch \
+  --progress-jsonl --cancel-file /tmp/ino-batch-stop
+```
+
+- `--list-scenarios` は固定シナリオ名のJSON配列を返す。 `--project-id` を指定すると開始時のプロジェクトIDを記録する。プロジェクトの存在確認と保存場所の選択は呼び出し側が行う。
+- `--progress-jsonl` は準備中・実行開始・個別試験完了・終了時に、実行記録のスナップショットを標準出力へ1行ずつ出す。標準エラーは診断に使用し、コンパイラ・Controllerの出力は進捗に混ぜない。 `finished_trials` は成果物を保存済みの試験数。
+- Ctrl+C、SIGTERM、または指定したキャンセルファイルの作成で中断する。キャンセルファイルはCLIが削除しない。新しい実行では未作成のパスを指定する。正常終了は0、実行失敗は2、中断は130。
+- Linux/WSLではコンパイラ・Controllerを独立プロセスグループで起動し、中断・タイムアウト時にグループへ終了を要求し、応答しなければ強制停止する。Windowsネイティブのプロセスツリー停止は未検証。信頼できる入力を想定しており、独自に別セッションを開くプログラムの隔離には使用できない。
+- バッチでは `summary.json` と `trials.csv` に完了試験を逐次反映する。 `trial-run.json` の終了状態と完了件数で部分集計と最終集計を識別する。進行中の試験は `.incomplete-trial` に置き、失敗・中断時は完了済み成果物に含めずログを残す。OSによる即時強制停止や電源断では最後に保存できた状態が残る。

@@ -41,12 +41,11 @@ WSL更新や再起動は作業を保存してから手動で行う。スクリ�
 sudo apt update
 sudo apt install -y git
 
-git clone --branch feature/camera_simu https://github.com/CanSat-INO/INO.git ~/INO
+git clone --branch main https://github.com/CanSat-INO/INO.git ~/INO
 cd ~/INO
 ```
 
-現時点の配布対象はfeature/camera_simu。変更をpushした後に利用できる。
-mainへ取り込み済みの場合は `--branch feature/camera_simu` を外せる。
+最新の `main` を基点に各担当者が自分の作業ブランチを作成する。未マージの機能は各PRのブランチで確認する。
 `/home/<ユーザー名>/INO` のようなLinux側へ置く。`/mnt/c/...` よりLinux側を推奨する。
 ユーザー名やホームディレクトリーの名前は各自の環境に合わせる。
 GitHubのアクセス権が必要な場合は各自のアカウントで認証する。
@@ -92,7 +91,14 @@ bash tools/module_test_lab/launch_ino.sh
 
 カメラだけの設定画面はcamera-settings.bat、手動操作はcamera-teleop.bat。
 ソース用ランチャーには通常colcon buildは不要。GUI環境・ログはcloneに含めず、既定の比較設定はソースに含む。
-実行ごとの設定コピー・生成物は各自の実験データとして扱う。本番ファームウェアは今後追加する。
+実行ごとの設定コピー・生成物は各自の実験データとして扱う。担当コードと参考コードを区別し、未確定の実機仕様は決め打ちしない。
+
+### 担当別の開発開始
+
+- Main: [仮想ベンチの担当プリセット](MODULE_BENCH.md)とSDK内のMain担当Templateを確認し、本人の判定・制御コードを作業ブランチで実装する。
+- Drive: 同じ担当プリセットでDriveの外部接続を選び、SDK内のDrive担当Templateを編集する。機体の未確定値は仮値として扱う。
+- Camera: 同じ担当プリセットでCameraの外部接続を選び、SDK内のCamera担当Templateを編集する。カメラ設計のGazebo試験は上記の専用画面から行う。
+- 各担当者はリンク先のビルド・起動・試験手順と各TemplateのTODOを確認する。ExampleやReferenceの動作は本番アルゴリズムの完成を意味しない。
 
 ## 5. 確認と更新
 
@@ -155,3 +161,7 @@ Windows PowerShellからも、スペースを含むWSL側コピーの診断を�
 外部ROS 2コードで仮想入力を試す場合は [仮想センサー接続ガイド](VIRTUAL_BENCH.md) を参照。
 
 班内配布と担当別検証の入口は [配布チェックリスト](RELEASE_CHECKLIST.md) を参照。
+
+### カメラ試験の停止診断
+
+停止条件により試験が中断した場合、試験結果フォルダーの `stop_failure_diagnostics.json` に、停止理由・仮想時刻・真値オドメトリ時刻・受信履歴を保存する。時刻差は真値センサーの鮮度確認用で、SLAMオドメトリの追跡状態は `result.json` の有効・無効件数で別に確認する。未受信や終了時間切れも診断対象であり、正常終了を意味しない。

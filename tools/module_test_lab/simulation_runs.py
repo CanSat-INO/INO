@@ -8,10 +8,16 @@ import project_store
 
 
 MANIFEST = "lab-project.json"
+_ACTIVE_PROJECT = object()
 
 
-def mark_run(folder: Path, kind: str):
-    project_id = project_store.active_id()
+def mark_run(folder: Path, kind: str, *, project_id=_ACTIVE_PROJECT):
+    """Record the caller's captured owner, or the active project for legacy callers."""
+    if project_id is _ACTIVE_PROJECT:
+        project_id = project_store.active_id()
+    if project_id is not None and (
+            not isinstance(project_id, str) or not project_store.ID_RE.fullmatch(project_id)):
+        raise ValueError("Invalid simulation project ID")
     project_store.atomic_json(folder / MANIFEST, {
         "project_id": project_id,
         "kind": kind,
@@ -39,7 +45,7 @@ def filter_rows(rows, show_all):
     result = []
     for row in rows:
         try:
-            owner = run_owner(Path(row["folder"]))
+            owner = run_owner(Path(row.get("owner_folder", row["folder"])))
         except (OSError, KeyError, ValueError):
             continue
         if show_all or owner == project_store.active_id():
