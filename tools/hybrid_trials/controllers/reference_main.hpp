@@ -34,8 +34,17 @@ public:
             if (stable_ >= .8) state_ = ino::MissionState::Separation;
             break;
         case ino::MissionState::Separation:
-            if (in.virtual_deployment_confirmed) state_ = ino::MissionState::Driving;
-            else out.deploy = ino::DeployRequest{{}, 1, 3000, true, true};
+            if (gnss.meta.source == ino::Source::Gazebo) {
+                out.deploy = ino::DeployRequest{{}, 1, 3000, true, true};
+                state_ = ino::MissionState::Deployment;
+            }
+            break;
+        case ino::MissionState::Deployment:
+            if (in.virtual_deployment_confirmed) state_ = ino::MissionState::NavInit;
+            break;
+        case ino::MissionState::NavInit:
+            if (in.goal && in.goal->wgs84 && in.sensors.attitude.meta.valid)
+                state_ = ino::MissionState::Driving;
             break;
         case ino::MissionState::Driving:
             if (!in.goal || !in.goal->wgs84) { out.stop_request = ino::Stop::Normal; break; }
@@ -50,7 +59,6 @@ public:
             }
             break;
         case ino::MissionState::Observation:
-            out.stop_request = ino::Stop::Normal;
             if (in.camera.valid && in.camera.latest.capture_id == 1 &&
                 (in.camera.latest.state == ino::EventState::Held ||
                  in.camera.latest.state == ino::EventState::Transferred)) state_ = ino::MissionState::Finished;

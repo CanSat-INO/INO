@@ -88,6 +88,7 @@ class Bridge:
         self.stamp = None
         self.progress = None
         self.reset = False
+        self.hold = False
         self.new_bench = False
         self.pending = None
         self.publisher = None
@@ -109,17 +110,21 @@ class Bridge:
             self.progress = time.monotonic_ns()
         self.stamp = stamp
 
-    def invalidate(self):
+    def invalidate(self, preserve_controller=False):
         self.accept_after = time.monotonic_ns()
         self.latest = None
         self.settings = None
         self.events.clear()
-        self.reset = True
+        if preserve_controller and self.mode == 'hybrid':
+            self.hold = True
+        else:
+            self.reset = True
+            self.hold = False
 
     def receive(self, message: String, info):
         now = time.monotonic_ns()
         if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
-            self.invalidate()
+            self.invalidate(preserve_controller=True)
             return
         source = info.get('publisher_gid')
         if source is None:
@@ -240,7 +245,7 @@ class Bridge:
     def tick(self):
         now = time.monotonic_ns()
         if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
-            self.invalidate()
+            self.invalidate(preserve_controller=True)
         if self.pending is not None:
             sent, event = self.pending
             try:
@@ -252,12 +257,15 @@ class Bridge:
             if not line or line.count(b'\n') != 1 or not line.endswith(b'\n'):
                 raise RuntimeError('native worker returned an incomplete response')
             self.pending = None
-            if not self.reset and sent >= self.accept_after and now - sent < 250_000_000:
+            if not self.reset and not self.hold and sent >= self.accept_after and now - sent < 250_000_000:
                 self.publish_reply(line, event)
         if self.reset:
             event = 'new_bench' if self.new_bench else 'reset'
             self.reset = False
             self.new_bench = False
+        elif self.hold:
+            event = 'hold'
+            self.hold = False
         elif self.events:
             event = self.events.popleft()
         else:
@@ -278,10 +286,11 @@ class Bridge:
         if self.mode == 'hybrid' and '|' in fields:
             split = fields.index('|')
             tail, fields = fields[split + 1:], fields[:split]
-            if len(tail) != 2 or tail[0] != 'state':
+            if len(tail) != 4 or tail[0] != 'state' or tail[2] != 'generation':
                 raise RuntimeError('invalid hybrid worker state')
             mission_status = {'state': int(tail[1]), 'bench_boot_id': self.boot,
-                              'controller_pid': self.process.pid, 'controller_boot': self.controller_boot}
+                              'controller_pid': self.process.pid, 'controller_boot': self.controller_boot,
+                              'controller_generation': int(tail[3])}
         if not fields:
             if mission_status is None:
                 return
@@ -308,6 +317,8 @@ class Bridge:
                 payload['reason'] = values[7]
             else:
                 payload.update(release_confirmed=True, landing_confirmed=True, request_id=int(values[7]))
+                if self.mode == 'hybrid':
+                    payload['timeout_ms'] = int(values[8])
         elif kind == 'status':
             payload = {'detail': ' '.join(values)}
         else:

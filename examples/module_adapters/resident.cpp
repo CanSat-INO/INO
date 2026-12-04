@@ -69,6 +69,12 @@ public:
         std::string event;
         if (!(in >> now_ns >> event) || now_ns < 0) return;
         const ino::Stamp now{ino::ClockDomain::Monotonic, now_ns};
+        if (hybrid_ && event == "hold") {
+            gate_.invalidate();
+            main_gate_.invalidate();
+            previous_ = now_ns;
+            return;
+        }
         if (event == "reset" || event == "new_bench" || (previous_ && now_ns <= *previous_)) {
             if (event == "new_bench" && role_ == "camera") last_capture_ = 0;
             gate_.invalidate();
@@ -84,6 +90,7 @@ public:
             previous_sim_.reset();
             hybrid_release_ = hybrid_landing_ = false;
             hybrid_state_ = -1;
+            ++controller_generation_;
             return;
         }
         const float dt = previous_ ? (now_ns - *previous_) / 1.0e9f : 0.05f;
@@ -94,7 +101,7 @@ public:
         }
         if (role_ == "main") {
             mainTick(in, event, now, dt);
-            if (hybrid_ && hybrid_state_ >= 0) std::cout << " | state " << hybrid_state_;
+            if (hybrid_ && hybrid_state_ >= 0) std::cout << " | state " << hybrid_state_ << " generation " << controller_generation_;
         }
         if (role_ == "drive") driveTick(in, event, now, dt);
         if (role_ == "camera") cameraTick(in, event, now, dt);
@@ -295,6 +302,7 @@ private:
             emitMain("deploy", main_inputs_.makeDriveCommand(0, 0,
                      std::min(out.deploy->timeout_ms, ino::command_lifetime_ms)));
             std::cout << ' ' << out.deploy->request_id;
+            if (hybrid_) std::cout << ' ' << out.deploy->timeout_ms;
         } else if (out.diagnostic == ino::Error::None && out.capture && !explicit_stop &&
                    out.capture->timeout_ms > 0 && out.capture->timeout_ms <= 15000 &&
                    out.capture->capture_id > std::max(last_capture_, bench_capture_id_)) {
@@ -507,6 +515,7 @@ private:
     bool hybrid_{};
     bool hybrid_release_{}, hybrid_landing_{};
     int hybrid_state_{-1};
+    std::uint64_t controller_generation_{};
     std::optional<std::int64_t> previous_sim_;
     MainScaffold main_;
     MainInputs main_inputs_;

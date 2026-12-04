@@ -38,6 +38,7 @@ class HybridBench(Bench):
         self.last_step_ns = None
         self.next_truth_ns = 0
         self.last_state = None
+        self.controller_identity = None
         self.last_phase = None
         self.last_ground_pos = None
         self.last_ground_observation = None
@@ -166,12 +167,22 @@ class HybridBench(Bench):
             status = data.get("mission_status")
             if not isinstance(status, dict) or status.get("bench_boot_id") != self.boot_id:
                 raise ValueError("invalid hybrid Main state or boot")
+            identity = (status.get("controller_pid"), status.get("controller_boot"),
+                        status.get("controller_generation"))
+            if any(type(v) is not int or v < 0 for v in identity):
+                raise ValueError("invalid Controller identity")
+            if self.controller_identity is None:
+                self.controller_identity = identity
+            elif identity != self.controller_identity:
+                self.fail("Main Controller process or state was reset")
+                return
             state = status.get("state")
             if type(state) is not int or not 0 <= state <= 12:
                 raise ValueError("invalid hybrid Main state")
             if state != self.last_state:
                 self.send("station", "main_state", state=state, stamp_ns=self.stamp_ns,
-                          controller_pid=status.get("controller_pid"), controller_boot=status.get("controller_boot"))
+                          controller_pid=status.get("controller_pid"), controller_boot=status.get("controller_boot"),
+                          controller_generation=status.get("controller_generation"))
                 self.last_state = state
             if status.get("blocked"):
                 self.send("station", "blocked_request", detail=status["blocked"], stamp_ns=self.stamp_ns)

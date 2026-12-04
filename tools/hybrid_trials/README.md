@@ -35,3 +35,16 @@ CIのホストPythonには `requirements-numerical.txt` のNumPyとPyYAMLが必�
 最新main a743a9fを作業ブランチへ統合済み。数値センサーを受け取るテストControllerを、ROSのResident BridgeとHybridBenchに接続した。数値飛行中からGazebo側への切替まで同一PID・Controller起動IDの出力を観測したが、テストControllerは安全停止を出しており、内部状態とセッションの完全な継続性は証明できていない。Reference正常系・走行・停止撮影は未実施。証跡は `~/CanSat-INO/b1-adapter-live-20261204/`。Zenoh `unknown expr_id` が発生している。
 
 Finishedを受信した場合は、新鮮なGazebo真値による位置と停止の検証を追加した。許容距離は `goal_tolerance_m` として明示指定が必要で、未指定では成功しない。これはControllerへの入力でなく、結果の独立確認である。真値による完了確認の実動試験は未実施。
+
+## 標準GazeboのReference正常系（試作）
+
+```bash
+bash tools/hybrid_trials/run_reference.sh --out "$HOME/ino-hybrid-trial-01"
+# Gazebo画面を表示する場合は末尾に --gui を付ける
+```
+
+新規の出力ディレクトリを指定する。起動・所有プロセスの停止と、設定、ビルド・ROSログ、センサー・状態イベント、評価専用真値、画像、`result.json` を保存する。SIGINTは中断として記録する。これは標準フィールド、0.5m、無風、Seed 27、目標東0.25mの固定された試験例で、実機仕様や合格基準ではない。Mainは `controllers/reference_main.hpp`、Drive・Camera・地上局はMock。担当者の本番アルゴリズムは含まない。
+
+Ubuntu 26.04 / Lyrical / Jetty / Zenohでこの1条件が完走し、Main状態はStandby→Descent→LandingCheck→Separation→Deployment→NavInit→Driving→Observation→Finished。全状態でController PID・起動ID・初期化世代およびBench IDは一致した。独立したGazebo真値で指定ゴール許容範囲内の停止を確認し、左右画像とMock Camera/地上局への引渡しを記録した。証跡は試験PCの `~/CanSat-INO/b1-reference-run-20261204f/`。ユーザー独自のMain・外部Drive/Camera、低速や途絶・再接続の異常系、別PC、arm64、実機の検証は未実施。
+
+B1のBridgeは一時的に時計・入力が途切れた場合、保持中の指令を無効化し、Mainを更新せず内部状態を保持する。時計の逆行や発行元変更等は従来どおりリセット・安全停止し、HybridBenchは途中のController再初期化を失敗扱いにする。長時間停止と再接続の実機相当試験は未実施。

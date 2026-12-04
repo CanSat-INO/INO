@@ -35,9 +35,10 @@ def test_hybrid_keeps_one_controller_and_uses_simulation_ticks(tmp_path):
     first = '100 ' + base + ' hybrid 1 1 0 100 101325 1000000000'
     second = '200 ' + base + ' hybrid 1 1 0 100 101325 1020000000'
     duplicate = '300 ' + base + ' hybrid 1 1 0 100 101325 1020000000'
-    result = subprocess.run([str(binary), 'main', 'hybrid'], input='\n'.join((first, second, duplicate))+'\n',
+    result = subprocess.run([str(binary), 'main', 'hybrid'], input='\n'.join((first, '150 hold', second, duplicate))+'\n',
                             text=True, capture_output=True, check=True, timeout=3)
     lines = result.stdout.splitlines()
-    assert lines[0] == 'capture 1 1000 | state 1'
-    assert lines[1] == ' | state 2'
-    assert lines[2] == ' | state 2'
+    assert lines[0] == 'capture 1 1000 | state 1 generation 0'
+    assert lines[1] == ''
+    assert lines[2] == ' | state 2 generation 0'
+    assert lines[3] == ' | state 2 generation 0'
