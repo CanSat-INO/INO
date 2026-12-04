@@ -60,6 +60,26 @@ class ProjectDashboard(QWidget):
             public_consent = QPushButton('Public共有への同意…')
             public_consent.clicked.connect(self.confirm_public_consent)
             root.addWidget(public_consent)
+        roles = QGroupBox('担当別の入口')
+        role_grid = QGridLayout(roles)
+        role_entries = (
+            ('Main：高速数値試験', '高速数値試験'),
+            ('Drive：C++個別試験', 'Main・CAM・Drive C++個別試験'),
+            ('Camera：カメラ試験', 'Gazebo カメラ試験'),
+            ('Vision：カメラ・点群', 'Gazebo カメラ試験'),
+            ('地上局：仮想センサー', '自律走行・降下・SIL'),
+            ('統合試験：仮想通信', 'Main・CAM・Drive 仮想通信検証（v18）'),
+        )
+        for index, (label, target) in enumerate(role_entries):
+            button = QPushButton(label)
+            button.setObjectName(f'projectRole{index + 1}')
+            button.setToolTip('担当別ガイドの手順と併せて使用します: docs/setup/TEAM_QUICKSTART.md')
+            button.clicked.connect(lambda checked=False, name=target: host.navigation.open_named_tab(name))
+            role_grid.addWidget(button, index // 2, index % 2)
+        hint = QLabel('編集ファイル・起動方法・結果の見方は docs/setup/TEAM_QUICKSTART.md を参照してください。')
+        hint.setWordWrap(True)
+        role_grid.addWidget(hint, 3, 0, 1, 2)
+        root.addWidget(roles)
         groups = (
             ('センサー・解析', (('センサーCSV解析', 'センサー実験・ログ解析'),)),
             ('実験・記録', (('実験台帳', '実験記録・コード版管理（v16）'), ('結果ダッシュボード', '結果ダッシュボード'))),

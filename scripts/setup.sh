@@ -73,6 +73,6 @@ if (( ! SYSTEM_ONLY )); then
  run "$ROOT/.venv/bin/python" -m pip install --disable-pip-version-check -r "$REQUIREMENTS"
 fi
 if (( DRY )); then echo 'Dry run finished. No setup changes were made.'; exit 0; fi
-CHECK_ARGS=(); if (( LAB_ONLY )); then CHECK_ARGS+=(--lab-only); fi
+CHECK_ARGS=(); if (( LIGHT )); then CHECK_ARGS+=(--light-dev); elif (( LAB_ONLY )); then CHECK_ARGS+=(--lab-only); fi
 if (( SYSTEM_ONLY )); then CHECK_ARGS+=(--ros-only); fi
 exec /usr/bin/python3 "$ROOT/scripts/doctor.py" "${CHECK_ARGS[@]}"

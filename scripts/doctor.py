@@ -20,7 +20,7 @@ def clean_env():
     return env
 
 
-def diagnose(lab_only=False,ros_only=False):
+def diagnose(lab_only=False,ros_only=False,light_dev=False):
     rows=[]
     def add(name,ok,detail,warn=False):rows.append({'name':name,'status':'OK' if ok else ('WARN' if warn else 'FAIL'),'detail':str(detail)})
     distro=None
@@ -31,7 +31,8 @@ def diagnose(lab_only=False,ros_only=False):
     add('Architecture',arch in ('x86_64','aarch64'),arch+' (arm64 installation remains unverified)' if arch=='aarch64' else arch)
     add('Python',sys.version_info[:2]==({'jazzy': (3,12), 'lyrical': (3,14)}.get(distro)),sys.version.split()[0])
     required=['tools/module_test_lab/app.py','tools/module_test_lab/launch_ino.sh','requirements-gui.txt']
-    if not lab_only:required+=['ros2_ws/src/ino_camera_sim/assets/meshes/deployed.obj','ros2_ws/src/ino_camera_sim/assets/meshes/folded.obj','ros2_ws/src/ino_mission_sim/tools/run_mission.py','cansat/sil/build_controller.py']
+    if not (lab_only or light_dev):required+=['ros2_ws/src/ino_camera_sim/assets/meshes/deployed.obj','ros2_ws/src/ino_camera_sim/assets/meshes/folded.obj','ros2_ws/src/ino_mission_sim/tools/run_mission.py','cansat/sil/build_controller.py']
+    if light_dev:required+=['tools/sim_trials/run.py','cansat/development/CMakeLists.txt']
     missing=[f for f in required if not (ROOT/f).is_file()]
     add('Checkout files',not missing,', '.join(missing) if missing else 'required source and model files present')
     if not ros_only:
@@ -48,7 +49,12 @@ def diagnose(lab_only=False,ros_only=False):
         display=bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
         add('GUI display',display,'DISPLAY='+os.environ.get('DISPLAY','')+'; WAYLAND_DISPLAY='+os.environ.get('WAYLAND_DISPLAY',''),warn=True)
         add('Japanese input (optional)',shutil.which('fcitx5') is not None,'Fcitx5/Mozc is optional; setup --with-ime installs tools without changing your profile',warn=True)
-    if not lab_only and distro:
+    if light_dev:
+        for name in ('g++','cmake'):
+            path=shutil.which(name);add(name, bool(path), path or name+' not found')
+        ok,detail=command(['/usr/bin/python3','-c','import numpy, yaml, matplotlib; print("numpy="+numpy.__version__+" yaml="+yaml.__version__+" matplotlib="+matplotlib.__version__)'],clean_env())
+        add('Numerical Python libraries',ok,detail)
+    if not lab_only and not light_dev and distro:
         setup=Path(f'/opt/ros/{distro}/setup.bash');add(f'ROS {distro}',setup.is_file(),setup)
         if setup.is_file():
             probe="""import json,cv2,numpy,scipy,yaml,PIL,matplotlib,tkinter,rclpy,cv_bridge
@@ -74,8 +80,8 @@ print(json.dumps({name:get_package_prefix(name) for name in names}))
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);m=p.add_mutually_exclusive_group();m.add_argument('--lab-only',action='store_true');m.add_argument('--ros-only',action='store_true');p.add_argument('--json',action='store_true');a=p.parse_args(argv)
-    rows=diagnose(a.lab_only,a.ros_only);passed=not any(r['status']=='FAIL' for r in rows)
+    p=argparse.ArgumentParser(description=__doc__);m=p.add_mutually_exclusive_group();m.add_argument('--lab-only',action='store_true');m.add_argument('--light-dev',action='store_true');m.add_argument('--ros-only',action='store_true');p.add_argument('--json',action='store_true');a=p.parse_args(argv)
+    rows=diagnose(a.lab_only,a.ros_only,a.light_dev);passed=not any(r['status']=='FAIL' for r in rows)
     if a.json:print(json.dumps({'passed':passed,'root':str(ROOT),'checks':rows},ensure_ascii=False,indent=2))
     else:
         for row in rows:print('['+row['status']+'] '+row['name']+': '+row['detail'])

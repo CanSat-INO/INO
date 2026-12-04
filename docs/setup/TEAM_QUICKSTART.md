@@ -12,7 +12,16 @@ bash scripts/doctor.sh
 
 別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
 
-描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換えると、ROS・Gazeboを導入せずGUIとC++、数値試験・CSV用の依存を準備します。`bash scripts/doctor.sh --lab-only` はGUIのみの診断です。Zenohを含むROS仮想ベンチには通常のセットアップが必要です。GUIが開かない場合は以下のCLIを使います。
+描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
+
+| 機能 | フル構成 | 軽量構成 |
+|---|---|---|
+| Lab、プロジェクト、実験記録、CSV解析 | 利用可能 | 利用可能 |
+| 担当C++ビルド、数値試験CLI・GUI、Lab内の仮想通信（v18） | 利用可能 | 利用可能 |
+| ROS 2 / Zenohの外部接続、Gazebo、RViz2、保存点群のROS再生 | 必要な依存を導入 | 対象外。別途ROS等の導入が必要 |
+| 地上局Web | Node.jsを別途導入 | Node.jsを別途導入 |
+
+導入済みと動作確認済みは異なります。環境別の未検証事項は[チェックリスト](RELEASE_CHECKLIST.md)を参照してください。
 
 ## 地上局・統合試験
 
@@ -56,9 +65,9 @@ bash scripts/test-module.sh camera
 
 ## Vision
 
-[仮想センサーベンチ](VIRTUAL_BENCH.md) を起動し、`/raw/left/image`、`/raw/right/image` と左右の `camera_info`、IMU、TF、Clockを利用します。担当コードは独立したROS 2ワークスペースで実行できます。画像受信にはsensor-data QoSを使用します。校正、視差、点群、SLAMはVision担当が実装します。
+[仮想センサーベンチ](VIRTUAL_BENCH.md) を起動し、`/raw/left/image`、`/raw/right/image` と左右の `camera_info`、IMU、TF、Clockを利用します。Vision担当は自分の独立ROS 2ワークスペースの `src/` 以下でコードを作成・編集し、そのワークスペースで `colcon build`、`source install/setup.bash` の後にノードを起動します。ROSトピックの受信と出力画像・点群・ログを確認します。画像受信にはsensor-data QoSを使用します。校正、視差、点群、SLAMはVision担当が実装します。
 
-カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。現時点ではLyrical環境でZenoh時刻異常による画像未受信を観測しており、点群表示の復旧は未検証です。
+カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。PR #71ではLyrical環境で3ケースが完走し、点群777・777・837点を保存、Gazeboなしの再生でROS購読側が777点を受信しました。ライブ点群は利用者が目視確認済みですが、保存点群のRViz画面上の再表示とLab比較グラフの目視は未確認です。時刻警告の原因と長時間安定性、別PCは未検証です。
 
 ## 共通の確認
 
