@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 import signal
 import sys
+import time
 import uuid
 from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl,Qt
 from PySide6.QtGui import QDesktopServices,QPainter,QColor
@@ -46,6 +47,7 @@ class CameraSimTab(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
         self.config=None;self.runtime=None;self.process=None;self.stopping=False;self.replaying=False;self.rows=[];self.log_file=None
+        self.started_at = None
         layout=QVBoxLayout(self)
         heading=QLabel('Gazebo カメラ試験'); heading.setStyleSheet('font-size:18px;font-weight:bold;');layout.addWidget(heading)
         note=QLabel('Gazeboの左右画像・撮影方式・ステレオSLAMを試します。仮想CAN・本番ファームウェアとは独立した試験です。設定は実行ごとに保存します。')
@@ -320,7 +322,8 @@ class CameraSimTab(QWidget):
             proc.readyReadStandardOutput.connect(self.output)
             proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
-            self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
+            self.started_at = time.monotonic()
+            self.log.clear();self.status.setText('Gazebo 起動中 · 保存先 '+str(folder))
             for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
             for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(False)
             self.stop_button.setEnabled(True)
@@ -354,6 +357,14 @@ class CameraSimTab(QWidget):
         self.output()
         if self.log_file:self.log_file.close();self.log_file=None
         outcome = '中断' if self.stopping else '完了' if code == 0 else f'失敗（終了コード {code}）'
+        if code and not self.stopping and self.runtime is not None:
+            try:
+                result = read_json(self.runtime / 'result.json')
+                reason = result.get('stop_failure_detail') or result.get('stop_failure')
+                if reason:
+                    outcome += f' · {reason}'
+            except (OSError, ValueError):
+                pass
         self.status.setText(f'{outcome} · 保存先 {self.runtime} · 結果一覧とログを確認してください。')
         self.stop_button.setEnabled(False)
         for b in self.config_buttons:b.setEnabled(True)
@@ -370,10 +381,11 @@ class CameraSimTab(QWidget):
             progress = read_json(self.runtime / 'evaluation-progress.json')
         except (OSError, ValueError):
             progress = None
-        if progress is not None:
+        if progress is not None and self.started_at is not None:
+            elapsed = time.monotonic() - self.started_at
             self.status.setText(
                 f"{progress['phase']} · ステップ {progress['step']}/{progress['total']} · "
-                f"撮影ペア {progress['pairs']} · 保存先 {self.runtime}"
+                f"撮影ペア {progress['pairs']} · 経過 {elapsed:.0f} 秒 · 保存先 {self.runtime}"
             )
             return
         path=self.runtime/'slam-status.json'
