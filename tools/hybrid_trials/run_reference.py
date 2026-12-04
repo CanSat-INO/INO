@@ -17,7 +17,17 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--wall-timeout', type=float, default=240.)
     p.add_argument('--gui', action='store_true')
+    p.add_argument('--height-m', type=float, default=.5)
+    p.add_argument('--lift-duration-s', type=float, default=3.)
+    p.add_argument('--wind-east-mps', type=float, default=0.)
+    p.add_argument('--wind-north-mps', type=float, default=0.)
+    p.add_argument('--seed', type=int, default=27)
+    p.add_argument('--goal-east-m', type=float, default=.25)
+    p.add_argument('--goal-north-m', type=float, default=0.)
     a = p.parse_args()
+    import math
+    if (not all(math.isfinite(v) for v in (a.wall_timeout, a.height_m, a.lift_duration_s, a.wind_east_mps, a.wind_north_mps, a.goal_east_m, a.goal_north_m)) or not .1 <= a.height_m <= 200 or not .1 <= a.lift_duration_s <= 120 or abs(a.wind_east_mps) > 30 or abs(a.wind_north_mps) > 30 or not 0 <= a.seed < 2**64 or not .13 <= a.goal_east_m <= 2 or a.goal_north_m != 0):
+        p.error('invalid scenario parameters')
     if a.wall_timeout <= 0:
         p.error('wall-timeout must be positive')
     out = a.out.resolve()
@@ -27,9 +37,9 @@ def main():
     spec = {'modes': {'main': 'external', 'camera': 'mock', 'drive': 'mock',
                       'vision': 'disabled', 'station': 'mock'},
             'bench_fault': 'none', 'start_phase': 'power-on', 'world': 'ground_navigation',
-            'field': 'standard', 'height_m': .5, 'lift_duration_s': 3.,
-            'wind_east_mps': 0., 'wind_north_mps': 0., 'faults': {}, 'seed': 27,
-            'goal_enu_m': [.25, 0., 0.], 'goal_tolerance_m': .13}
+            'field': 'standard', 'height_m': a.height_m, 'lift_duration_s': a.lift_duration_s,
+            'wind_east_mps': a.wind_east_mps, 'wind_north_mps': a.wind_north_mps, 'faults': {}, 'seed': a.seed,
+            'goal_enu_m': [a.goal_east_m, a.goal_north_m, 0.], 'goal_tolerance_m': .13}
     (out / 'spec.json').write_text(json.dumps(spec, indent=2) + '\n')
     cfg = yaml.safe_load((ROOT / 'ros2_ws/src/ino_mission_sim/config/ground_navigation.yaml').read_text())
     robot = cfg['robot']
