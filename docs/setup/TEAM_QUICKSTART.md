@@ -5,16 +5,15 @@ WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは�
 ```bash
 git clone https://github.com/CanSat-INO/INO.git
 cd INO
-git fetch origin pull/75/head
-git switch --detach FETCH_HEAD
-git rev-parse HEAD  # 配布担当から指定されたSHAと照合する
+git switch --detach ed8e00557cccc46ef6dccdeaa3b931c413157445
+git rev-parse HEAD  # ed8e00557cccc46ef6dccdeaa3b931c413157445 と照合
 git switch -c feature/my-module
 bash scripts/setup.sh
 bash scripts/doctor.sh
 ```
 
 別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
-PR #75のheadは更新されることがあります。必ず配布担当が指定したSHAと照合し、異なる場合はそのまま配布版として使わず確認してください。
+上のSHAはB1 #73・B3 #79・CAN #77を含む、今回の実行版です。資料更新はこのSHAより後のため、最新の配布資料と合わせて利用してください。別の版へ更新する場合は[バックアップ・復帰手順](RELEASE_CHECKLIST.md#手動更新と復帰)に従います。
 
 描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
 
@@ -29,11 +28,11 @@ PR #75のheadは更新されることがあります。必ず配布担当が指�
 
 ## 地上局・統合試験
 
-地上局は `ground_station/` を編集し、同フォルダーで `npm ci` と `npm run dev` を実行します。Node.jsは別途必要です。[仮想地上局の起動と結果](RELEASE_CHECKLIST.md#地上局)を参照してください。統合試験はLabの既存「仮想センサー単独（外部ROS接続）」から担当プリセットを選び、ログと実験フォルダーの `module-events.jsonl`、画像を確認します。Gazeboが使えないときは数値試験と保存済みCSVを使います。開発中のB1〜B3は本配布に含まれる完成機能ではありません。
+地上局は `ground_station/` を編集し、同フォルダーで `npm ci` と `npm run dev` を実行します。Node.jsは別途必要です。[仮想地上局の起動と結果](RELEASE_CHECKLIST.md#地上局)を参照してください。統合試験はLabの「Gazebo 通し試験」から標準フィールド・Reference Main・Mock Drive/Cameraを起動できます。[操作と結果](../../tools/module_test_lab/README_HYBRID_TRIAL_JA.md)を参照してください。既存の「仮想センサー単独（外部ROS接続）」も利用できます。Gazeboが使えないときは数値試験と保存済みCSVを使います。竹崎、通し試験へのExternal、実機と初期条件以外は未検証です。
 
 プロジェクト作成・切替、実験保存、ZIP出力・取込みは[プロジェクトの使い方](../../tools/module_test_lab/README_PROJECTS_JA.md)と[ZIP共有](../../tools/module_test_lab/README_GIT_ZIP_JA.md)を参照。GitHub共有は画面の公開範囲・認証・明示同意を確認し、使えない場合はZIPで共有します。
 
-CAN担当向けの[日本語ガイド（#76のCAN担当ブランチ）](https://github.com/CanSat-INO/INO/blob/18e18274ca796ef0db8b8a32e6d653c6d777979d/interfaces/can/TEAM_GUIDE_JA.md)も参照できます。#76はCAN担当ブランチには統合済みですが、現時点のmainには未統合です。記載のSTEP 13モデルとDBCは合意前のオフライン試作で、実機出力には使いません。mainに入った後は配布候補を更新して確認します。
+CAN担当向けの[日本語ガイド](../../interfaces/can/TEAM_GUIDE_JA.md)は #77 によりmainへ統合済みです。記載のSTEP 13モデルとDBCは合意前のオフライン試作で、実機出力には使いません。
 
 CAN CIのPython 3.12はそのジョブで選んだバージョンです。Ubuntu 26.04のPython 3.14.4と `cantools==45.3.0` の隔離venvでも、#76のDBC検証、オフライン6試験とCLI、および生成C/C++のスモーク試験に成功しました。これは実機や他のPython環境の保証ではありません。
 
