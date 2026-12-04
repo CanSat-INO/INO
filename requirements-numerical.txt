@@ -1,0 +1,3 @@
+# Host-side numerical and hybrid models; available on Ubuntu amd64 and arm64.
+numpy>=1.26,<3
+PyYAML>=6,<7
