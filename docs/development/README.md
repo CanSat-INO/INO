@@ -4,14 +4,15 @@ Main・Drive・Cameraは他担当の完成前にPC上で開発できる。標準
 
 ```bash
 cd ~/INO                     # clone先に合わせる
-git switch main
-git pull --ff-only
+# 新SDKを含む版を選んでから開始する
+git status
+git rev-parse HEAD
 git switch -c feature/my-module
 bash scripts/test-module.sh main  # drive または camera に変更可
 bash tools/module_test_lab/launch_ino.sh
 ```
 
-既存の変更がある場合は `git status` で確認してからブランチを切る。編集後は `git add cansat/development/src/MainScaffold.cpp` のように必要なファイルを指定し、`git commit -m "Implement ..."`、`git push -u origin feature/my-module`。GitHubでmain向けPRを作り試験結果と未確定事項を書く。mainに直接pushしない。
+PR未マージ時の取得方法、旧配布版との違い、マージ後に配布SHAを固定する方法は[版の選択](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)を参照する。既存の変更がある場合は `git status` で確認してからブランチを切る。編集後は `git add cansat/development/src/MainScaffold.cpp` のように必要なファイルを指定し、`git commit -m "Implement ..."`、`git push -u origin feature/my-module`。GitHubでmain向けPRを作り試験結果と未確定事項を書く。mainに直接pushしない。
 
 | 担当 | 実装を編集 | 宣言・担当状態 | ガイド |
 |---|---|---|---|

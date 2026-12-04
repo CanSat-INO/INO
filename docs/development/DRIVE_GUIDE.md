@@ -14,7 +14,7 @@ Driveは期限内の走行指令を検証し、仮想または実機の駆動に
 bash scripts/test-module.sh drive
 ```
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」でDriveプリセットを選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。同じ `ROS_DOMAIN_ID` を使う。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
+Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。同じ `ROS_DOMAIN_ID` を使う。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
 
 ## 練習問題
 

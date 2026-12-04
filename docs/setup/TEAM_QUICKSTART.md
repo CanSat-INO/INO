@@ -2,18 +2,51 @@
 
 WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは直接導入でUbuntu 26.04を使用します。Ubuntuのホームにcloneし、担当者のブランチを作成します。標準構成はROS 2 Lyrical / Gazebo Jetty / Zenohです。
 
+## 利用する版を選ぶ
+
+### 旧配布版 2026.12.04-rc1
+
+固定SHA `ed8e00557cccc46ef6dccdeaa3b931c413157445` は旧SDKの実行版で、Scaffoldの `update()` は `.h` 内にあります。この版を利用する場合は**そのコミットに含まれる旧版のガイド**に従ってください。このページ後半の `src/*.cpp` 編集手順は旧配布版では使えません。
+
 ```bash
 git clone https://github.com/CanSat-INO/INO.git
 cd INO
 git switch --detach ed8e00557cccc46ef6dccdeaa3b931c413157445
-git rev-parse HEAD  # ed8e00557cccc46ef6dccdeaa3b931c413157445 と照合
+git rev-parse HEAD
 git switch -c feature/my-module
 bash scripts/setup.sh
 bash scripts/doctor.sh
 ```
 
-別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
-上のSHAはB1 #73・B3 #79・CAN #77を含む、今回の実行版です。資料更新はこのSHAより後のため、最新の配布資料と合わせて利用してください。別の版へ更新する場合は[バックアップ・復帰手順](RELEASE_CHECKLIST.md#手動更新と復帰)に従います。
+### 新SDK開発版
+
+このページ後半の `.cpp` 手順はSDK分離を含む版向けです。PR #81が未マージの間は、レビュー対象のブランチを取得し、担当用ブランチを作ります。ブランチは更新されるため、`git rev-parse HEAD` の結果を記録してください。
+
+```bash
+git clone https://github.com/CanSat-INO/INO.git
+cd INO
+git fetch origin pull/81/head:refs/remotes/origin/review/sdk-cpp
+git switch -c feature/my-module origin/review/sdk-cpp
+git rev-parse HEAD
+bash scripts/setup.sh
+bash scripts/doctor.sh
+```
+
+PRマージ後の配布では、**班が検証して告知した新しい配布SHA**を固定してください。以下の `配布担当が告知した完全なSHA` は実際の値に置き換えます。未確定のSHAをこの資料では捏造しません。
+
+```bash
+git fetch origin main
+# 例: RELEASE_SHA=配布担当が告知した完全なSHA
+RELEASE_SHA='配布担当が告知した完全なSHA'
+git cat-file -e "${RELEASE_SHA}^{commit}"
+git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+git cat-file -e "${RELEASE_SHA}:cansat/development/src/MainScaffold.cpp"
+git switch --detach "$RELEASE_SHA"
+git rev-parse HEAD  # 告知されたSHAと照合
+git switch -c feature/my-module
+```
+
+新しい配布SHAが未告知の場合は新SDK開発版の手順を使い、固定済みの正式配布版と呼ばないでください。旧配布版の機能・検証状況は[配布チェックリスト](RELEASE_CHECKLIST.md)を参照。別PCでの新規導入は未検証です。既存作業の更新・復帰は[バックアップ・復帰手順](RELEASE_CHECKLIST.md#手動更新と復帰)に従います。
 
 描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
 

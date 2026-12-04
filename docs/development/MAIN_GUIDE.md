@@ -15,7 +15,7 @@ bash scripts/test-module.sh main
 /usr/bin/python3 tools/sim_trials/run.py --controller sdk --scenario crane --seed 27 --out /tmp/ino-main-01
 ```
 
-出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。結果履歴を選び `result.json`・`sensors.csv`・`events.csv`・ログを見る。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。全体の通し試験は現状Reference/Mockで、任意External Main接続とは混同しない。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→担当者別構成。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
+出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。結果履歴を選び `result.json`・`sensors.csv`・`events.csv`・ログを見る。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。全体の通し試験は現状Reference/Mockで、任意External Main接続とは混同しない。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Main試験」を選び「起動」。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
 
 ## 練習問題
 
