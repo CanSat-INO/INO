@@ -193,6 +193,17 @@ class ModuleNavigation(QWidget):
 
     pageChanged = Signal()
 
+    def show_current_help(self):
+        from context_help_v21 import create_help_dialog
+        title = 'ホーム'
+        page = getattr(self, 'tabs_page', self.tabs)
+        if self.stack.currentWidget() is page:
+            index = self.tabs.currentIndex()
+            if index >= 0:
+                title = self.tabs.tabText(index)
+        dialog = create_help_dialog(self, title)
+        dialog.exec()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._ready = False
@@ -250,6 +261,20 @@ class ModuleNavigation(QWidget):
         bar.addWidget(self.home_button)
         bar.addWidget(self.page_title, 1)
         bar.addWidget(self.category_badge)
+        self.help_button = QPushButton('?', self.header_frame)
+        self.help_button.setObjectName('contextHelpButton')
+        self.help_button.setFixedSize(34, 34)
+        self.help_button.setAccessibleName('現在の機能の操作ガイド')
+        self.help_button.setToolTip('この画面の使い方')
+        self.help_button.setStyleSheet('''
+            QPushButton { background: #235A97; color: white;
+                border: 1px solid #8AB9E8; border-radius: 17px;
+                font-size: 20px; font-weight: 700; padding: 0; }
+            QPushButton:hover { background: #3478C5; }
+            QPushButton:focus { border: 2px solid white; }
+        ''')
+        self.help_button.clicked.connect(self.show_current_help)
+        bar.addWidget(self.help_button)
         layout.addWidget(self.header_frame)
 
         self.stack = QStackedWidget(self)
