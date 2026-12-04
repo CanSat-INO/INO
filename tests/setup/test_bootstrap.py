@@ -78,4 +78,20 @@ class BootstrapTests(unittest.TestCase):
    self.assertTrue(any(r['name']=='GUI venv' and r['status']=='FAIL' for r in result['checks']))
    self.assertEqual(before,{str(p.relative_to(root)) for p in root.rglob('*')})
 
+ def test_light_dev_diagnoses_tools_and_python_without_ros(self):
+  proc=subprocess.run(['/usr/bin/python3',str(ROOT/'scripts/doctor.py'),'--light-dev','--json'],capture_output=True,text=True)
+  result=json.loads(proc.stdout)
+  checks={row['name']:row for row in result['checks']}
+  self.assertTrue({'GUI venv','g++','cmake','Numerical Python libraries'} <= checks.keys())
+  self.assertFalse(any(name.startswith('ROS ') for name in checks))
+  self.assertEqual(proc.returncode,0 if result['passed'] else 1)
+
+ def test_light_dev_dry_run_selects_development_packages(self):
+  proc=subprocess.run(['bash',str(ROOT/'scripts/setup.sh'),'--light-dev','--dry-run'],capture_output=True,text=True)
+  self.assertEqual(proc.returncode,0,proc.stderr)
+  for name in ('build-essential','cmake','python3-numpy','python3-yaml','python3-matplotlib'):
+   self.assertIn(name,proc.stdout)
+  self.assertNotIn('ros-jazzy-ros-base',proc.stdout)
+  self.assertNotIn('ros-lyrical-ros-base',proc.stdout)
+
 if __name__=='__main__':unittest.main()

@@ -28,7 +28,7 @@ wsl --list --verbose
 wsl -d Ubuntu-26.04
 ```
 
-ディストリビューション名がUbuntuなら最後の行は `wsl -d Ubuntu`。
+名前が異なる場合も `wsl -d 名前` で起動し、`cat /etc/os-release` が26.04であることを確認する。名前だけでは判定しない。
 VERSION列が2であることを確認する。WSL1やUbuntu22.04をそのまま使用しない。
 WSLg/GPUに問題がある場合はMicrosoftの[GUIアプリ手順](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)を参照。
 WSL更新や再起動は作業を保存してから手動で行う。スクリプトは再起動しない。
