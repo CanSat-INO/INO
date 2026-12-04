@@ -29,6 +29,28 @@ class StopGoTests(unittest.TestCase):
         self.assertEqual(route.failed,'odometry unavailable or stale')
         self.assertEqual(route.tick(2.1,0,2.1,0,0),(0.,0.))
 
+    def test_failure_details_preserve_stop_behavior(self):
+        for now, stamp, linear, angular, detail in (
+            (1., None, 0., 0., 'truth_odometry_missing'),
+            (1., 0., 0., 0., 'stale_truth_odometry'),
+            (1., 1.1, 0., 0., 'future_truth_timestamp'),
+            (1., 1., float('nan'), 0., 'non_finite_value'),
+        ):
+            route = StopGo([(1., .04, 0.)], 'stop')
+            self.assertEqual(route.tick(now, 0, stamp, linear, angular), (0., 0.))
+            self.assertEqual(route.failure_detail, detail)
+        route = StopGo([(1., .04, 0.)], 'stop')
+        route.tick(2., 0, 2., 0., 0.)
+        route.tick(1., 0, 1., 0., 0.)
+        self.assertEqual(route.failure_detail, 'clock_moved_backwards')
+
+    def test_equal_integer_nanosecond_timestamps_are_not_future(self):
+        now = 1_890_000_000 / 1e9
+        stamp = (1 * 1_000_000_000 + 890_000_000) / 1e9
+        route = StopGo([(1., .04, 0.)], 'stop')
+        self.assertEqual(route.tick(now, 0, stamp, 0., 0.), (.04, 0.))
+        self.assertIsNone(route.failed)
+
     def test_timeout_and_clock_fault_stop(self):
         route=StopGo([(0.,0.,0.)], 'sequential', stop_timeout_s=1.)
         route.tick(0,0,0,0,0)
