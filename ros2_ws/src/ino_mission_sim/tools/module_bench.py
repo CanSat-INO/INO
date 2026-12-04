@@ -86,7 +86,7 @@ class Bench(Node):
                                      lambda msg, *, side=side: self.track_sample(side, msg),
                                      qos_profile_sensor_data)
         self.create_subscription(NavSatFix, '/ground/gnss', self.gnss, qos_profile_sensor_data)
-        self.create_timer(0.2, self.telemetry)
+        self.telemetry_timer = self.create_timer(0.2, self.telemetry)
         self.create_timer(0.25, self.capture_tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(0.025, self.motion_tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(0.1, self.deployment_tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
