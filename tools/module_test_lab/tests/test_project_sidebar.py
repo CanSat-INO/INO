@@ -110,15 +110,16 @@ class SidebarTests(unittest.TestCase):
         button = self.sidebar.findChild(
             QPushButton, "projectSidebarGroupSensor"
         )
-        button.click()
         self.assertFalse(button.isChecked())
+        button.click()
+        self.assertTrue(button.isChecked())
 
         self.sidebar.set_features(self.features)
 
         button = self.sidebar.findChild(
             QPushButton, "projectSidebarGroupSensor"
         )
-        self.assertFalse(button.isChecked())
+        self.assertTrue(button.isChecked())
 
     def test_project_specific_entries(self):
         self.sidebar.set_features(

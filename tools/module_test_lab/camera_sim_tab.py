@@ -122,8 +122,29 @@ class CameraSimTab(QWidget):
         actions.insertWidget(1, self.live_view)
         layout.insertLayout(2, actions)
         comparison=QGroupBox('条件比較');comparison_layout=QVBoxLayout(comparison)
-        self.matrix=QPlainTextEdit('{"camera.baseline_m": [0.04, 0.08], "camera.pitch_down_deg": [15, 30]}')
-        self.matrix.setMaximumHeight(70);comparison_layout.addWidget(self.matrix)
+        self.comparison_settings = QTabWidget()
+        comparison_layout.addWidget(self.comparison_settings)
+        values_page = QWidget()
+        values_form = QFormLayout(values_page)
+        self.comparison_fields = {}
+        for key, label, default in (
+            ('camera.baseline_m', '左右間隔 (m)', '0.04, 0.08'),
+            ('camera.pitch_down_deg', '下向き角度 (度)', '15, 30'),
+            ('camera.height_m', '地上高 (m)', ''),
+            ('camera.width', '横解像度 (px)', ''),
+            ('camera.height', '縦解像度 (px)', ''),
+        ):
+            field = QLineEdit(default)
+            field.setPlaceholderText('カンマ区切り · 空欄なら基本条件を使用')
+            field.setMaximumWidth(370)
+            field.textChanged.connect(self.update_case_count)
+            values_form.addRow(label, field)
+            self.comparison_fields[key] = field
+        self.comparison_settings.addTab(values_page, '比較する値')
+        self.matrix = QPlainTextEdit('{"camera.baseline_m": [0.04, 0.08], "camera.pitch_down_deg": [15, 30]}')
+        self.matrix.setMaximumHeight(100)
+        self.comparison_settings.addTab(self.matrix, '詳細 JSON')
+        self.comparison_settings.currentChanged.connect(self.update_case_count)
         row=QHBoxLayout();self.compare_mode=QComboBox()
         self.compare_mode.addItem('全組み合わせ','grid');self.compare_mode.addItem('一因子','one-factor')
         self.case_count=QLabel();self.matrix.textChanged.connect(self.update_case_count)
@@ -226,21 +247,35 @@ class CameraSimTab(QWidget):
             try:Path(path).write_text(json.dumps(self.collect(),ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
             except Exception as e:self.error(e)
 
-    def update_case_count(self):
+    def comparison_matrix(self):
+        if self.comparison_settings.currentIndex() == 0:
+            values = {}
+            for key, field in self.comparison_fields.items():
+                raw = field.text().strip()
+                if raw:
+                    convert = int if key.rsplit('.', 1)[-1] in ('width', 'height') else float
+                    values[key] = [convert(part.strip()) for part in raw.split(',')]
+        else:
+            values = json.loads(self.matrix.toPlainText())
+        if not isinstance(values, dict) or not values or not all(isinstance(v, list) and v for v in values.values()):
+            raise ValueError('比較条件は項目名と値の配列で指定してください。')
+        lengths = [len(value) for value in values.values()]
+        count = math.prod(lengths) if self.compare_mode.currentData() == 'grid' else sum(lengths)
+        if count > 128:
+            raise ValueError('比較ケースは128件以下にしてください。')
+        return values, count
+
+    def update_case_count(self, *_):
         try:
-            values=json.loads(self.matrix.toPlainText())
-            if not isinstance(values,dict) or not values or not all(isinstance(v,list) and v for v in values.values()):raise ValueError()
-            lengths=[len(value) for value in values.values()]
-            count=__import__('math').prod(lengths) if self.compare_mode.currentData()=='grid' else sum(lengths)
+            _, count = self.comparison_matrix()
             self.case_count.setText(f'{count} ケース')
-        except (ValueError,TypeError):self.case_count.setText('比較条件を確認してください')
+        except (ValueError, TypeError):
+            self.case_count.setText('比較条件を確認してください（最大128ケース）')
 
     def start_comparison(self):
         if self.active() or not self.environment_ready:return
         try:
-            matrix=json.loads(self.matrix.toPlainText())
-            if not isinstance(matrix,dict) or not matrix or not all(isinstance(v,list) and v for v in matrix.values()):
-                raise ValueError('比較条件は項目名と値の配列で指定してください。')
+            matrix, _ = self.comparison_matrix()
             folder=PACKAGE/'logs'/('lab-compare-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
             config_path,_=save_config(self.collect(),folder)
             mark_run(folder,'stereo-comparison')
@@ -256,7 +291,7 @@ class CameraSimTab(QWidget):
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('比較試験を開始します。ケースごとの結果を保存します。')
             for button in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):button.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode,self.live_view):field.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
         except (ValueError,OSError,TypeError) as error:self.error(error)
@@ -287,7 +322,7 @@ class CameraSimTab(QWidget):
             self.log_file=(folder/'controller.log').open('w',encoding='utf-8')
             self.log.clear();self.status.setText('起動中。ログ: '+str(folder))
             for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
-            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode,self.live_view):field.setEnabled(False)
+            for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(False)
             self.stop_button.setEnabled(True)
             # A process group owned by this panel, never a global pkill/ROS stop.
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
@@ -323,7 +358,7 @@ class CameraSimTab(QWidget):
         self.stop_button.setEnabled(False)
         for b in self.config_buttons:b.setEnabled(True)
         self.update_run_actions()
-        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode,self.live_view):field.setEnabled(True)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(True)
         self.refresh()
 
     def process_error(self,error):
@@ -397,7 +432,7 @@ class CameraSimTab(QWidget):
         proc.finished.connect(self.finished);proc.errorOccurred.connect(self.process_error)
         self.log.clear();self.status.setText('保存点群の表示を起動中。座標系が未記録の旧結果はCLIで指定してください。')
         for b in (*self.config_buttons,self.start_button,self.test_button,self.compare_button):b.setEnabled(False)
-        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.matrix,self.compare_mode,self.live_view):field.setEnabled(False)
+        for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(False)
         self.stop_button.setEnabled(True)
         proc.start('/usr/bin/setsid',['/bin/bash',str(PACKAGE/'scripts/replay.sh'),str(cloud)])
 

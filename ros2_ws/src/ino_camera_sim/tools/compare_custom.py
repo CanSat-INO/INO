@@ -2,6 +2,7 @@
 import argparse
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -20,12 +21,14 @@ def cases(base, dimensions, mode):
     keys = list(dimensions)
     if not keys or any(key not in ALLOWED or not isinstance(dimensions[key], list) or not dimensions[key] for key in keys):
         raise ValueError('比較項目と値を指定してください。')
+    lengths = [len(dimensions[key]) for key in keys]
+    count = math.prod(lengths) if mode == 'grid' else sum(lengths)
+    if count > 128:
+        raise ValueError('比較ケースは128件以下にしてください。')
     if mode == 'grid':
         changes = [dict(zip(keys, values)) for values in itertools.product(*(dimensions[k] for k in keys))]
     else:
         changes = [{key: value} for key in keys for value in dimensions[key]]
-    if len(changes) > 128:
-        raise ValueError('比較ケースは128件以下にしてください。')
     validated = []
     for change in changes:
         overrides = [f'{key}={json.dumps(value, ensure_ascii=False)}' for key,value in change.items()]
