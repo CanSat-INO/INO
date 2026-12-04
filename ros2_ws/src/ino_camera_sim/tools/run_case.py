@@ -60,7 +60,7 @@ with (out/'launch.log').open('w') as log,(out/'evaluation.log').open('w') as evi
     try:
         ev_cmd=[sys.executable,str(ROOT/'tools/evaluate.py'),'--output',str(out),'--config',str(out/'requested.yaml'),'--mode',cfg['capture']['mode']]
         if a.wall_timeout:ev_cmd+=['--wall-timeout',str(a.wall_timeout)]
-        ev=subprocess.Popen(ev_cmd,stdout=evidence,stderr=subprocess.STDOUT,start_new_session=True)
+        ev=subprocess.Popen(['bash','-c','source scripts/environment.sh && ino_sim_wait && exec "$@"','evaluator',*ev_cmd], cwd=ROOT, stdout=evidence,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+max(115,duration*2+60)
         if a.wall_timeout:deadline=time.monotonic()+a.wall_timeout+30
         while ev.poll() is None:

@@ -4,6 +4,7 @@ Ground truth is consumed here only, never by the SLAM pipeline.
 """
 import argparse
 import csv
+from collections import deque
 import json
 import math
 import time
@@ -23,7 +24,7 @@ from stop_go import StopGo
 from geometry_msgs.msg import Twist
 
 def stamp(m):
-    return m.header.stamp.sec+m.header.stamp.nanosec/1e9
+    return (m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec) / 1e9
 
 def pose(m):
     p,q=m.pose.pose.position,m.pose.pose.orientation
@@ -80,7 +81,13 @@ def main():
             estimates.append(pose(m))
             delays.append(n.get_clock().now().nanoseconds/1e9-stamp(m))
     motion = {'stamp': None, 'linear': float('inf'), 'angular': float('inf')}
+    truth_history = deque(maxlen=20)
+    truth_received = 0
+    failure_diagnostics = None
     def truth_odom(message):
+        nonlocal truth_received
+        truth_received += 1
+        truth_history.append({'monotonic_s': time.monotonic(), 'stamp_s': stamp(message), 'sim_time_s': n.get_clock().now().nanoseconds / 1e9})
         truth.append(pose(message))
         linear, angular = message.twist.twist.linear, message.twist.twist.angular
         motion.update(stamp=stamp(message), linear=math.sqrt(linear.x**2+linear.y**2+linear.z**2),
@@ -90,6 +97,7 @@ def main():
         subs.append(n.create_subscription(Image,f'/capture/{side}/image',lambda m,s=side:images[s].append(stamp(m)),10))
     pub=n.create_publisher(Twist,'/cmd_vel',10)
     start=None
+    now=0.0
     deadline=time.monotonic()+max(100,duration*2+45)
     if args.wall_timeout:deadline=time.monotonic()+args.wall_timeout
     completed=False
@@ -109,6 +117,20 @@ def main():
                 completed=True
                 break
             if sequencer.failed:
+                def finite(value):
+                    return value if value is not None and math.isfinite(value) else None
+                last_wall = truth_history[-1]['monotonic_s'] if truth_history else None
+                failure_diagnostics = {
+                    'reason': sequencer.failed, 'detail': sequencer.failure_detail,
+                    'sim_time_s': finite(now), 'truth_stamp_s': finite(motion['stamp']),
+                    'truth_age_sim_s': finite(now - motion['stamp']) if motion['stamp'] is not None else None,
+                    'last_truth_receive_age_wall_s': time.monotonic() - last_wall if last_wall is not None else None,
+                    'linear_speed_mps': finite(motion['linear']), 'angular_speed_radps': finite(motion['angular']),
+                    'phase_index': sequencer.index,
+                    'phase': list(schedule[sequencer.index]) if sequencer.index < len(schedule) else None,
+                    'truth_received': truth_received, 'valid_slam_received': len(estimates),
+                    'invalid_slam_received': stats['invalid_odom'], 'recent_truth': list(truth_history),
+                }
                 break
     finally:
         # Repeat stop while servicing callbacks to avoid leaving a latched motion.
@@ -117,6 +139,21 @@ def main():
             rclpy.spin_once(n,timeout_sec=.02)
         n.destroy_node()
         rclpy.shutdown()
+    if not completed and failure_diagnostics is None:
+        last_wall = truth_history[-1]['monotonic_s'] if truth_history else None
+        def finite_timeout(value):
+            return value if value is not None and math.isfinite(value) else None
+        failure_diagnostics = {
+            'reason': 'wall_timeout',
+            'detail': 'truth_odometry_missing' if not truth_history else 'no_valid_slam_odometry' if not estimates else 'wall_timeout',
+            'sim_time_s': finite_timeout(now), 'truth_stamp_s': finite_timeout(motion['stamp']),
+            'truth_age_sim_s': finite_timeout(now-motion['stamp']) if motion['stamp'] is not None else None,
+            'last_truth_receive_age_wall_s': time.monotonic()-last_wall if last_wall is not None else None,
+            'linear_speed_mps': finite_timeout(motion['linear']), 'angular_speed_radps': finite_timeout(motion['angular']),
+            'phase_index': sequencer.index, 'phase': list(schedule[sequencer.index]) if sequencer.index < len(schedule) else None,
+            'truth_received': truth_received, 'valid_slam_received': len(estimates),
+            'invalid_slam_received': stats['invalid_odom'], 'recent_truth': list(truth_history),
+        }
     rows=[]
     if truth and estimates:
         ts=np.array([t[0] for t in truth])
@@ -152,6 +189,9 @@ def main():
             any(abs(x)>1e-6 for x in sequencer.commands[max(0,int(np.searchsorted(command_times,pair[0],side='right'))-1)][1:])
             for pair in pairs if len(command_times) and pair[0]>=command_times[0])
     stats['stop_failure']=sequencer.failed
+    if failure_diagnostics is not None:
+        (dest/'stop_failure_diagnostics.json').write_text(json.dumps(failure_diagnostics, indent=2, allow_nan=False))
+        stats['stop_failure_detail'] = failure_diagnostics['detail']
     stats['mode']=args.mode
     stats['image_pairs']=len(pairs)
     stats['surface']=cfg['world']['surface']
