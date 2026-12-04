@@ -30,6 +30,7 @@ TITLE_GROUPS = {
     "Gazebo カメラ試験": "mission",
     "竹崎フィールド": "mission",
     "高速数値試験": "mission",
+    "Gazebo 通し試験": "mission",
     "フェーズ別ミッション・仮想試験": "mission",
     "Main・CAM・Drive 仮想通信検証（v18）": "mission",
     "異常分析": "mission",

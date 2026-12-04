@@ -41,6 +41,7 @@ from camera_sim_tab import CameraSimTab
 from mission_sim_tab import MissionSimTab
 from takezaki_field_tab import TakezakiFieldTab
 from numerical_trial_tab import NumericalTrialTab, TITLE as NUMERICAL_TRIAL_TITLE
+from hybrid_trial_tab import HybridTrialTab
 from github_sync import GitHubSync, REPO_DEFAULT, BRANCH_DEFAULT
 from record_trash import delete_selected, restore_archive, TrashError
 from dashboard import DashboardTab
@@ -257,6 +258,8 @@ class TestLab(QMainWindow):
         self.build_sim_tab(); self.build_ledger_tab(); self.build_dashboard_tab(); self.build_arduino_csv_tab(); self.build_cpp_landing_tab(); self.build_landing_batch_tab(); self.build_landing_compare_tab(); self.build_landing_optimizer_tab(); self.build_module_network_tab(); self.build_cpp_module_tab(); self.build_module_fault_tab(); self.build_unified_results_tab(); self.build_individual_cpp_tab(); self.build_v14_host_tab(); self.build_v14_1_modules_tab(); self.build_v15_sensor_tab(); self.build_v16_journal_tab(); self.build_v17_phase_tab(); self.build_v18_bus_tab(); self.build_v19_compare_tab(); self.build_v20_workflow_tab(); self.build_v21_quality_tab(); self.build_simulation_common_tab(); self.build_experiment_management_tab(); self.build_camera_sim_tab(); self.build_mission_sim_tab(); self.build_guide_tab(); self.build_ros_gazebo_diagnostics_tab(); self.build_platformio_project_tab()
         self.numerical_trial_tab = NumericalTrialTab()
         self.tabs.addTab(self.numerical_trial_tab, NUMERICAL_TRIAL_TITLE)
+        self.hybrid_trial_tab = HybridTrialTab()
+        self.tabs.addTab(self.hybrid_trial_tab, "Gazebo 通し試験")
         self.refresh_ledger()
         style_action_buttons(self)
         from detached_tab_ui import install_detached_tab_ui
@@ -879,7 +882,7 @@ class TestLab(QMainWindow):
 
         active_simulations = [tab for tab in (self.camera_sim_tab, getattr(self, "mission_sim_tab", None),
                                            getattr(self, "takezaki_field_tab", None),
-                                           getattr(self, "numerical_trial_tab", None))
+                                           getattr(self, "numerical_trial_tab", None), getattr(self, "hybrid_trial_tab", None))
                               if tab is not None and tab.active()]
         if active_simulations:
             event.ignore()
