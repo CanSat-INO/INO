@@ -65,6 +65,18 @@ class CameraPanelTests(unittest.TestCase):
             self.tab.table.selectRow(0)
             self.assertEqual(self.tab.selected_result()['folder'],'/a')
 
+    def test_comparison_fields_count_and_advanced_json(self):
+        matrix, count = self.tab.comparison_matrix()
+        self.assertEqual(count, 4)
+        self.assertEqual(matrix['camera.baseline_m'], [0.04, 0.08])
+        self.tab.comparison_fields['camera.width'].setText('320,640,1280')
+        self.assertEqual(self.tab.comparison_matrix()[1], 12)
+        self.tab.compare_mode.setCurrentIndex(1)
+        self.assertEqual(self.tab.comparison_matrix()[1], 7)
+        self.tab.comparison_settings.setCurrentIndex(1)
+        self.tab.matrix.setPlainText('{"camera.height_m": [0.12]}')
+        self.assertEqual(self.tab.comparison_matrix(), ({'camera.height_m': [.12]}, 1))
+
     def test_missing_saved_cloud_does_not_launch_process(self):
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as temp:

@@ -7,6 +7,7 @@ import math
 import os
 import re
 from pathlib import Path
+from subprocess import TimeoutExpired
 import signal
 import sys
 import time
@@ -52,6 +53,11 @@ class CameraSimTab(QWidget):
         heading=QLabel('Gazebo カメラ試験'); heading.setStyleSheet('font-size:18px;font-weight:bold;');layout.addWidget(heading)
         note=QLabel('Gazeboの左右画像・撮影方式・ステレオSLAMを試します。仮想CAN・本番ファームウェアとは独立した試験です。設定は実行ごとに保存します。')
         note.setWordWrap(True);layout.addWidget(note)
+        self.sections = QTabWidget()
+        setup_page = QWidget()
+        setup_layout = QVBoxLayout(setup_page)
+        self.sections.addTab(setup_page, '試験条件')
+        layout.addWidget(self.sections, 1)
         settings = QTabWidget()
         basic = QWidget()
         advanced = QWidget()
@@ -106,7 +112,7 @@ class CameraSimTab(QWidget):
         forms[1].addRow('自動試験の上限 (分)',self.timeout_minutes)
         self.max_disparity=QSpinBox();self.max_disparity.setRange(16,512);self.max_disparity.setSingleStep(16);self.max_disparity.setValue(128)
         forms[1].addRow('Stereo/MaxDisparity (px)',self.max_disparity)
-        layout.addWidget(settings)
+        setup_layout.addWidget(settings)
         buttons=QHBoxLayout();self.config_buttons=[]
         for title,fn in [('初期設定を読込',self.reset),('設定ファイル読込',self.open_config),('設定JSON保存',self.export_config)]:
             b=QPushButton(title);b.clicked.connect(fn);buttons.addWidget(b);self.config_buttons.append(b)
@@ -114,7 +120,7 @@ class CameraSimTab(QWidget):
             button=QPushButton(title)
             button.clicked.connect(lambda _checked=False, h=height, p=pitch, b=baseline:self.apply_preset(h,p,b))
             buttons.addWidget(button);self.config_buttons.append(button)
-        layout.addLayout(buttons)
+        setup_layout.addLayout(buttons)
         actions=QHBoxLayout();self.start_button=QPushButton('手動走行・観察');self.start_button.clicked.connect(lambda:self.start(False))
         self.test_button=QPushButton('自動走行・撮影を開始');self.test_button.clicked.connect(lambda:self.start(True))
         self.stop_button=QPushButton('停止');self.stop_button.clicked.connect(self.stop);self.stop_button.setEnabled(False)
@@ -153,22 +159,25 @@ class CameraSimTab(QWidget):
         self.compare_mode.currentIndexChanged.connect(self.update_case_count)
         row.addWidget(self.compare_mode);row.addWidget(self.case_count)
         self.compare_button=QPushButton('比較試験を実行');self.compare_button.clicked.connect(self.start_comparison)
-        row.addWidget(self.compare_button);comparison_layout.addLayout(row);layout.addWidget(comparison)
+        row.addWidget(self.compare_button);comparison_layout.addLayout(row);self.sections.addTab(comparison, '条件比較')
         self.update_case_count()
         hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
-        hint.setWordWrap(True);layout.addWidget(hint)
+        hint.setWordWrap(True);setup_layout.addWidget(hint);setup_layout.addStretch()
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.insertWidget(3, self.status)
+        results_page = QWidget()
+        results_layout = QVBoxLayout(results_page)
+        self.results_index = self.sections.addTab(results_page, '結果・点群')
         self.table=QTableWidget(0,12);self.table.setHorizontalHeaderLabels(['実行','方式','状況','変更条件','撮影ペア','有効姿勢','追跡有効率','位置RMSE (m)','地面セル面積 (m²)','点群数','最終姿勢の古さ (秒)','プロジェクト'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        layout.addWidget(self.table)
+        results_layout.addWidget(self.table, 1)
         chart_row=QHBoxLayout();chart_row.addWidget(QLabel('比較グラフ'))
         self.chart_metric=QComboBox()
         for label,key in [('位置RMSE (m)','rmse_m'),('地面セル面積 (m²)','ground_area_m2'),('点群数','cloud_points'),('撮影数','pairs'),('追跡有効率','fraction'),('最終姿勢の古さ (秒)','pose_age_s')]:self.chart_metric.addItem(label,key)
-        self.chart_metric.currentIndexChanged.connect(self.update_chart);chart_row.addWidget(self.chart_metric);layout.addLayout(chart_row)
-        self.chart=ComparisonBars();layout.addWidget(self.chart)
+        self.chart_metric.currentIndexChanged.connect(self.update_chart);chart_row.addWidget(self.chart_metric);results_layout.addLayout(chart_row)
+        self.chart=ComparisonBars();results_layout.addWidget(self.chart)
         self.table.horizontalHeader().sortIndicatorChanged.connect(self.update_chart)
-        metrics_note=QLabel('地面セル面積は点群が存在した範囲の指標です。位置RMSEはオドメトリの値です。');metrics_note.setWordWrap(True);layout.addWidget(metrics_note)
+        metrics_note=QLabel('地面セル面積は点群が存在した範囲の指標です。位置RMSEはオドメトリの値です。');metrics_note.setWordWrap(True);results_layout.addWidget(metrics_note)
         history=QHBoxLayout()
         self.all_results=QComboBox()
         self.all_results.addItem('現在のプロジェクト',False)
@@ -179,8 +188,9 @@ class CameraSimTab(QWidget):
         self.result_filter.textChanged.connect(self.refresh);history.addWidget(self.result_filter)
         for title,fn in [('結果一覧を更新',self.refresh),('選択結果を開く',self.open_result),('保存点群を表示',self.replay_result),('比較CSV保存',self.export_results)]:
             b=QPushButton(title);b.clicked.connect(fn);history.addWidget(b)
-        layout.addLayout(history)
-        self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600);self.log.setMaximumHeight(140);layout.addWidget(self.log)
+        results_layout.addLayout(history)
+        self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600)
+        self.log_index = self.sections.addTab(self.log, '実行ログ')
         self.timer=QTimer(self);self.timer.setInterval(1000);self.timer.timeout.connect(self.poll);self.timer.start()
         self.refresh()
         self.environment_ready = (
@@ -188,7 +198,10 @@ class CameraSimTab(QWidget):
             and any(Path(f'/opt/ros/{distro}/setup.bash').is_file() for distro in ('jazzy', 'lyrical'))
         )
         if sys.platform == 'linux':
-            self.reset()
+            try:
+                self.apply_config(load_config())
+            except (OSError, ValueError, RuntimeError, TimeoutExpired) as error:
+                self.status.setText(f'初期設定を読み込めません。設定読込または環境診断を確認してください。 {error}')
         self.update_run_actions()
         if not self.environment_ready:
             message = 'ROS 環境が必要です。setup-simulation.bat または bash scripts/setup.sh を実行してください。'
@@ -371,6 +384,7 @@ class CameraSimTab(QWidget):
         self.update_run_actions()
         for field in (*self.fields.values(),*self.combos.values(),*self.obstacles.values(),self.timeout_minutes,self.max_disparity,self.comparison_settings,self.compare_mode,self.live_view):field.setEnabled(True)
         self.refresh()
+        self.sections.setCurrentIndex(self.log_index if code and not self.stopping else self.results_index)
 
     def process_error(self,error):
         if error==QProcess.FailedToStart:self.finished(-1,QProcess.CrashExit)
