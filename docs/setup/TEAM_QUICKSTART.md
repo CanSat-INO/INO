@@ -5,12 +5,16 @@ WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは�
 ```bash
 git clone https://github.com/CanSat-INO/INO.git
 cd INO
+git fetch origin pull/75/head
+git switch --detach FETCH_HEAD
+git rev-parse HEAD  # 配布担当から指定されたSHAと照合する
 git switch -c feature/my-module
 bash scripts/setup.sh
 bash scripts/doctor.sh
 ```
 
 別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
+PR #75のheadは更新されることがあります。必ず配布担当が指定したSHAと照合し、異なる場合はそのまま配布版として使わず確認してください。
 
 描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
 
