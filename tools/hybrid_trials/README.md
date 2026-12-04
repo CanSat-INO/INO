@@ -17,7 +17,7 @@ Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenohで、Mainなし・走行な�
 /usr/bin/python3 -m pytest -q tools/module_test_lab/tests/test_hybrid_air.py tools/module_test_lab/tests/test_hybrid_handoff.py
 ```
 
-## 再開時の必須作業
+## 初期試作時点の課題（最新状況は後述）
 
 1. ResidentのB1専用 `hybrid` モードに数値IMU・GNSS・気圧の追加入力、Main状態とController IDの出力、シミュレーション時刻からの `dt` を追加した。通信期限は従来どおりホスト単調時計。worker単体テスト済みだが、ROS経由で空中・地上を同じMainが動く実動確認は未実施。既存モードは維持する。
 2. B1専用のPermitはControllerが出力したDescent、Separation状態を順に記録し、機構確認と併用する。物理引継ぎの独立ゲートと組み合わせた正常系・異常系の実動検証が必要。真値を担当コードへ送らない。
@@ -26,7 +26,7 @@ Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenohで、Mainなし・走行な�
 5. 一貫起動ランナー、参考Main、実行結果とゴール検証、停止撮影、終了時の子プロセス停止を実装して、正常系を実動検証する。最初から本番Mainを完成させない。
 6. Main・Drive・Cameraの外部実装への差し替え、時計異常・センサー途絶・再接続、GUI表示と別PC動作を検証する。B2・B3は後続。
 
-物理引継ぎの実動確認では外部Controllerを起動しておらず、着地判定、分離・展開、走行、撮影、ゴール、同一Controllerの状態継続は**未検証**。`completed` の結果を配布判定に使ってはいけない。
+この初期物理切替試験では外部Controllerを起動しておらず、着地判定、分離・展開、走行、撮影、ゴール、同一Controllerの状態継続は**未検証**。`completed` の結果を配布判定に使ってはいけない。
 
 CIのホストPythonには `requirements-numerical.txt` のNumPyとPyYAMLが必要。Ubuntu amd64/arm64で共通の要件であり、GUIなし環境ではこのファイルだけを導入できる。arm64の実機確認は未実施。
 
