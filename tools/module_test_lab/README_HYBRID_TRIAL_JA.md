@@ -6,4 +6,4 @@ Module Test Labの「Gazebo 通し試験」から実行する。標準フィー�
 
 「実行」でGazeboとReferenceを起動し、現在フェーズとログを表示する。「停止」は子プロセスを停止し、中断として記録する。開始時のプロジェクトIDを固定し、プロジェクト別の履歴から結果、センサー・状態イベント、評価用真値、画像、ログを選択できる。完了は独立した真値によるゴール位置と停止の確認を含む。Referenceの入力に真値は渡さない。
 
-実行にはUbuntu 26.04、ROS 2 Lyrical、Gazebo Jetty、Zenoh、g++、NumPy、PyYAMLが必要。Gazeboを動かせない場合は既存の「高速数値試験」を使う。表示先PC・Mac arm64・実機の動作およびGUI画面操作は未検証。
+実行にはUbuntu 26.04、ROS 2 Lyrical、Gazebo Jetty、Zenoh、g++、NumPy、PyYAMLが必要。Gazeboを動かせない場合は既存の「高速数値試験」を使う。同一PCのUbuntu 26.04 WSLで初期条件1回のGUI操作・完走・左右画像・履歴を確認した。GUIの停止ボタンによる中断、別PC・Mac arm64・実機は未検証。

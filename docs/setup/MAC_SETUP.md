@@ -12,9 +12,8 @@ sudo apt update
 sudo apt install -y git
 git clone https://github.com/CanSat-INO/INO.git ~/INO
 cd ~/INO
-git fetch origin pull/75/head
-git switch --detach FETCH_HEAD
-git rev-parse HEAD  # 配布担当が指定したSHAと照合
+git switch --detach ed8e00557cccc46ef6dccdeaa3b931c413157445
+git rev-parse HEAD  # ed8e00557cccc46ef6dccdeaa3b931c413157445 と照合
 git switch -c feature/my-module
 bash scripts/setup.sh
 bash scripts/doctor.sh
@@ -23,7 +22,7 @@ bash tools/module_test_lab/launch_ino.sh
 
 描画が遅い、Gazeboが起動しない場合は `bash scripts/setup.sh --light-dev` を使い、[担当別ガイド](TEAM_QUICKSTART.md)のC++ビルド、数値試験、CSV解析を使います。ROSによる仮想通信は軽量構成だけでは動かず、追加のROS・Zenohが必要です。GUIが開かない場合は同ガイドのCLIを使用します。通信エラーはネット接続とGitHub権限を確認し、sudoのパスワードはUbuntuユーザーのものを入力します。VMとホストの日時も確認してください。設定の変更・VM再起動は作業を保存した上で本人が行います。
 
-PR #75のheadは更新されることがあります。表示されたSHAが配布担当の指定と異なる場合は、そのまま配布版として使わず確認してください。
+上のSHAは今回の実行版です。配布資料の更新はこのSHAより後のため、最新資料と合わせて利用してください。
 
 軽量構成を選ぶ場合、上の `bash scripts/setup.sh` と `bash scripts/doctor.sh` をそれぞれ `bash scripts/setup.sh --light-dev`、`bash scripts/doctor.sh --light-dev` に置き換えます。Lab内の仮想通信v18は利用できますが、ROS経由の外部通信は対象外です。
 

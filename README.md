@@ -5,7 +5,7 @@
 ## 初めて使う人へ
 
 **[クローンから起動までのREADME](docs/setup/README.md)** を参照。
-**班内開発版 2026.12.04-rc1**。基点は main `a743a9f328f935c413f684131c796fb77d884553`（PR #72 マージ）。配布準備の最終コミットは `git rev-parse HEAD` で確認します。正式対象は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty、仮想ベンチはループバック限定Zenohです。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[Mac導入](docs/setup/MAC_SETUP.md) · [担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証と制約](docs/setup/RELEASE_CHECKLIST.md)
+**班内開発版 2026.12.04-rc1**。今回の実行版は main `ed8e00557cccc46ef6dccdeaa3b931c413157445`、資料更新はその後です。正式対象は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty、仮想ベンチはループバック限定Zenohです。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[Mac導入](docs/setup/MAC_SETUP.md) · [担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証と制約](docs/setup/RELEASE_CHECKLIST.md)
 
 Ubuntu内でcloneし、このフォルダーで初回だけ実行する。
 
