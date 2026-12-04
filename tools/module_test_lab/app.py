@@ -576,6 +576,9 @@ class TestLab(QMainWindow):
     def build_dashboard_tab(self):
         self.dashboard = DashboardTab(on_download=self.start_github_sync)
         self.tabs.addTab(self.dashboard, "結果ダッシュボード")
+        from realtime_monitor_tab import RealtimeMonitorTab
+        self.realtime_monitor_tab = RealtimeMonitorTab(self)
+        self.tabs.addTab(self.realtime_monitor_tab, "リアルタイムモニター")
 
     def refresh_ledger(self):
         try: self.records = sorted(load_records(), key=lambda x: x.get("created_at", ""), reverse=True)

@@ -21,10 +21,23 @@ class MissionSimTab(QWidget):
         self.mode.currentIndexChanged.connect(self.reset);form.addRow('試験',self.mode)
         self.bench = QComboBox()
         for title, key in [('センサーのみ', 'none'), ('Main試験', 'main'), ('Camera試験', 'camera'),
-                           ('Drive試験', 'drive'), ('画像処理試験', 'vision'), ('地上局開発', 'station'), ('全仮想試験', 'all')]:
+                           ('Drive試験', 'drive'), ('画像処理試験', 'vision'), ('地上局開発', 'station'), ('全仮想試験', 'all'), ('3担当C++（検証用サンプル＋Gazebo）', 'integrated')]:
             self.bench.addItem(title, key)
         self.bench.setEnabled(False)
         form.addRow('担当者別構成', self.bench)
+        default_sdk = os.environ.get(
+            'INO_SDK_BUILD_DIR',
+            str(PACKAGE.parents[2]/'.ino-sdk-build')
+        )
+        self.sdk_build = QLineEdit(default_sdk)
+        form.addRow('3担当SDKビルド先', self.sdk_build)
+        self.domain = QSpinBox()
+        self.domain.setRange(0, 232)
+        self.domain.setValue(195)
+        form.addRow('3担当ROS_DOMAIN_ID', self.domain)
+        self.bench.currentIndexChanged.connect(
+            self.update_integrated_controls
+        )
         self.height=self.spin(30,.1,200);self.wind=self.spin(6,-30,30);self.opening=self.spin(1.5,0,60)
         self.goal_x=self.spin(3.6,-50,50);self.goal_y=self.spin(0,-50,50);self.speed=self.spin(.06,.001,.2)
         for label,w in [('放出高度 (m)',self.height),('東向き風速 (m/s)',self.wind),('開傘所要時間 (秒)',self.opening),('ゴールX (m)',self.goal_x),('ゴールY (m)',self.goal_y),('地上速度 (m/s)',self.speed)]:form.addRow(label,w)
@@ -49,9 +62,30 @@ class MissionSimTab(QWidget):
         for title,fn in [('結果を更新',self.refresh),('選択結果を開く',self.open_result),('比較CSV保存',self.export)]:b=QPushButton(title);b.clicked.connect(fn);row.addWidget(b)
         layout.addLayout(row);self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.setMaximumBlockCount(600);self.log.setMaximumHeight(140);layout.addWidget(self.log)
         self.timer=QTimer(self);self.timer.setInterval(1000);self.timer.timeout.connect(self.poll);self.timer.start();self.refresh()
+        self.update_integrated_controls()
         if sys.platform!='linux' or not any(Path(f'/opt/ros/{distro}/setup.bash').is_file() for distro in ('jazzy', 'lyrical')) or not (PACKAGE/'tools/run_mission.py').exists():
             for b in self.actions:b.setEnabled(False)
             self.mode.setEnabled(False);self.status.setText('この試験にはROS/Gazebo環境が必要です。通常のsetup-simulation.batを実行してください。')
+    def integrated_selected(self):
+        return (
+            self.mode.currentData() == 'virtual'
+            and self.bench.currentData() == 'integrated'
+        )
+
+    def update_integrated_controls(self, *_):
+        integrated = self.integrated_selected()
+        running = self.active()
+        self.sdk_build.setEnabled(integrated and not running)
+        self.domain.setEnabled(integrated and not running)
+        if integrated:
+            self.headless.setChecked(True)
+        self.headless.setEnabled(not integrated and not running)
+        self.timeout.setEnabled(
+            not running and (
+                self.mode.currentData() != 'virtual' or integrated
+            )
+        )
+
     @staticmethod
     def spin(value,low,high):
         w=QDoubleSpinBox();w.setRange(low,high);w.setDecimals(3);w.setValue(value);return w
@@ -64,6 +98,7 @@ class MissionSimTab(QWidget):
         for w in (self.goal_x,self.goal_y,self.speed):w.setEnabled(ground)
         for w in (self.height,self.wind,self.opening,self.on_landing):w.setEnabled(not ground)
         self.timeout.setEnabled(self.mode.currentData() != 'virtual');self.source.setEnabled(self.mode.currentData()=='sil');self.status.setText('設定を読み込みました。'+('PC用C++アダプターを指定してください。' if self.mode.currentData()=='sil' else '起動すると実行条件のコピーを保存します。'))
+        self.update_integrated_controls()
     def reset(self,*_):
         if self.active():return
         try:self.apply(load_config(self.mode.currentData()))
@@ -88,6 +123,21 @@ class MissionSimTab(QWidget):
         if self.active():return
         try:
             cfg=self.collect();mode=self.mode.currentData()
+            integrated = self.integrated_selected()
+            if integrated:
+                import socket
+                sdk = Path(self.sdk_build.text()).expanduser().resolve()
+                binary = sdk/'ino_module'
+                runner_path = Path(__file__).resolve().parent/'three_role_runner.py'
+                if not binary.is_file() or not os.access(binary, os.X_OK):
+                    raise ValueError('SDKビルド先のino_moduleを確認してください')
+                if not runner_path.is_file():
+                    raise ValueError('3担当統合ランナーがありません')
+                domain = self.domain.value()
+                with socket.socket() as sock:
+                    sock.settimeout(0.3)
+                    if sock.connect_ex(('127.0.0.1', 17000+domain)) == 0:
+                        raise ValueError('選択したZenohポートが使用中です')
             if mode=='sil' and not Path(self.source.text()).is_file():raise ValueError('本番の判断ロジックを呼ぶPC用.cppアダプターを指定してください。')
             out=PACKAGE/'logs'/('lab-'+datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6]);out.mkdir(parents=True)
             mark_run(out, self.mode.currentData())
@@ -96,22 +146,35 @@ class MissionSimTab(QWidget):
             if self.headless.isChecked():args.append('--headless')
             if mode=='sil':args+=['--controller-source',self.source.text()]
             script=PACKAGE/'scripts'/('start-ground.sh' if mode=='ground' else 'start-mission.sh')
-            if mode == 'virtual':
+            if integrated:
+                launch_args = [
+                    '/usr/bin/python3', '-B', str(runner_path),
+                    '--runtime', str(out),
+                    '--config', str(path),
+                    '--sdk-build', str(sdk),
+                    '--domain', str(domain),
+                    '--wall-timeout-seconds', str(self.timeout.value() * 60)
+                ]
+            elif mode == 'virtual':
                 script = PACKAGE/'scripts/start-virtual.sh'
                 args = [f'config:={path}', f'runtime:={out}',
                         f'gui:={str(not self.headless.isChecked()).lower()}',
                         f'bench:={self.bench.currentData()}',
                         f'drive:={str(self.bench.currentData() in ("main", "drive", "all")).lower()}']
+            if not integrated:
+                launch_args = ['/bin/bash', str(script), *args]
             self.config=deepcopy(cfg);self.runtime=out;self.stopping=False;proc=QProcess(self);self.process=proc;env=QProcessEnvironment()
             for k,v in ros_environment().items():env.insert(k,v)
+            if integrated:
+                env.insert('ROS_DOMAIN_ID', str(domain))
             proc.setProcessEnvironment(env);proc.setWorkingDirectory(str(PACKAGE));proc.setProcessChannelMode(QProcess.MergedChannels)
             proc.readyReadStandardOutput.connect(self.output);proc.finished.connect(self.finished);proc.errorOccurred.connect(self.failed)
             self.log_file=(out/'controller.log').open('w');self.log.clear();self.status.setText((f'外部ROS接続 domain {env.value("ROS_DOMAIN_ID", "67")}: ' if mode == 'virtual' else '起動中: ')+str(out))
             self.mode.setEnabled(False)
             self.bench.setEnabled(False)
-            for w in (self.height,self.wind,self.opening,self.goal_x,self.goal_y,self.speed,self.source,self.on_landing,self.headless,self.timeout):w.setEnabled(False)
+            for w in (self.height,self.wind,self.opening,self.goal_x,self.goal_y,self.speed,self.source,self.on_landing,self.headless,self.timeout,self.sdk_build,self.domain):w.setEnabled(False)
             for b in self.actions:b.setEnabled(False)
-            self.stop_button.setEnabled(True);proc.start('/usr/bin/setsid',['/bin/bash',str(script),*args])
+            self.stop_button.setEnabled(True);proc.start('/usr/bin/setsid',launch_args)
         except Exception as e:self.error(e)
     def output(self):
         text=bytes(self.process.readAllStandardOutput()).decode('utf-8',errors='replace');self.log.appendPlainText(re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',text).rstrip())
