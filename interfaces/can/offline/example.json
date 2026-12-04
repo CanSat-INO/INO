@@ -1,0 +1,11 @@
+{
+  "seed": 123,
+  "actions": [
+    {"op":"connect","mission":1,"peer_mission":1,"main_boot":1,"drive_boot":1,"version":1,"peer_version":1,"tag":1},
+    {"op":"evidence","released":true,"landed":true},
+    {"op":"arm"},
+    {"op":"lease","token":42,"lifetime_ms":100},
+    {"op":"send","message":"DriveCommand","signals":{"LinearVelocity":0.06,"AngularVelocity":-0.2,"Sequence":1,"LeaseToken":42},"duplicates":1},
+    {"op":"advance","ms":0}
+  ]
+}
