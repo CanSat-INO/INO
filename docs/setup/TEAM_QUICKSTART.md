@@ -38,7 +38,7 @@ CAN CIのPython 3.12はそのジョブで選んだバージョンです。Ubuntu
 
 ## Main
 
-`cansat/development/include/MainScaffold.h` の `update()` を編集します。配布時はTODOです。
+`cansat/development/src/MainScaffold.cpp` の `update()` を編集します。配布時はTODOです。
 
 ```bash
 bash scripts/build-module.sh main
@@ -50,7 +50,7 @@ bash scripts/test-module.sh main
 
 ## Drive
 
-`cansat/development/include/DriveScaffold.h` の `update()` を編集します。
+`cansat/development/src/DriveScaffold.cpp` の `update()` を編集します。
 
 ```bash
 bash scripts/build-module.sh drive
@@ -61,7 +61,7 @@ bash scripts/test-module.sh drive
 
 ## Camera
 
-`cansat/development/include/CameraScaffold.h` の `update()` を編集します。
+`cansat/development/src/CameraScaffold.cpp` の `update()` を編集します。
 
 ```bash
 bash scripts/build-module.sh camera
@@ -83,3 +83,5 @@ bash scripts/test-module.sh camera
 - `NotImplemented` は担当コードの未実装状態です。接続Exampleと担当コードの結果を区別します。
 - 試験終了時はCtrl+Cで停止し、結果ディレクトリの `module-events.jsonl`、ログ、画像を確認します。停止できない場合は再起動前に実行中の自分のプロセスを確認します。
 - 詳しい入力、利用可能な状態、期限切れ・センサー途絶時の停止条件は [SDK開発ガイド](INO_SDK.md) と [担当者別試験](MODULE_BENCH.md) にあります。
+
+担当者向けの.cpp編集、入力の扱い、練習問題は[開発ガイド](../development/README.md)を参照。ヘッダーに宣言、対応する.cppに実装を置く。

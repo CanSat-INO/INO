@@ -1,0 +1,24 @@
+# Drive担当ガイド
+
+## 責任と編集場所
+
+Driveは期限内の走行指令を検証し、仮想または実機の駆動に必要な出力を計算する。実装は `cansat/development/src/DriveScaffold.cpp` の `DriveScaffold::update()`、宣言と保持状態は `cansat/development/include/DriveScaffold.h`。`.h` は宣言、`.cpp` は処理、`update` は繰り返し呼ばれる。左右制御の状態はメンバーで保持し、`dt` は秒・正かつ有限で扱う。共有の `interfaces/include/ino/` や通信仕様は関係者と相談せず変更しない。
+
+`DriveInputs.command` はoptionalで、`linear_mps` はm/s、`angular_radps` はrad/s。セッション・時刻・期限・順序を確認する。`settings.track_width_m` や速度上限は仮想機体値であり実機値とは限らない。`encoder` は `meta.valid` とoptionalを確認し、仮想履帯速度・積分量と実機エンコーダーの回転数・カウントを混同しない。`DriveOutputs.target_mps`、`motor_pwm`、`simulated_twist` はoptional、`diagnostic` は既定 `NotImplemented`。安全ゲートを通らない出力は使えない。
+
+実装順は入力・期限の検証→停止→仮想車体の左右速度→制限→エンコーダー→制御。最初の例は `!inputs.command` なら既定出力を返すガード。これだけで実機の停止やPIDを実装したことにはならない。実機ドライバーは別IO層へ置く。
+
+## 試験・画面
+
+```bash
+bash scripts/test-module.sh drive
+```
+
+Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」でDriveプリセットを選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。同じ `ROS_DOMAIN_ID` を使う。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
+
+## 練習問題
+
+1. **目的**: 指令欠損時の安全な既定出力。**編集**: `DriveScaffold.cpp`。**入力**: 空の `command`。**出力**: 駆動対象なし。**試験**: `tests/drive_smoke.cpp`、`bash scripts/test-module.sh drive`。**完了条件**: 欠損時に有効な駆動出力が生成されない。
+2. **目的**: 仮の左右速度を計算し制限する。**編集**: 担当.cppと必要な担当.h。**入力**: 仮のv、ω、幅、上限。**出力**: 左右速度。**試験**: 教材の `ino_training_examples` と担当テストで直進・旋回・上限・期限切れを比較。**完了条件**: 仮定と単位を記録し、異常入力で停止。数値は実機値にしない。
+
+出力が動かない場合はビルド後の再起動、同じROSドメイン、期限・セッション・展開ゲートを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。

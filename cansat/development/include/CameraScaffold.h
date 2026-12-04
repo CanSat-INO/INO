@@ -14,19 +14,16 @@ struct CameraOutputs {
 
 class CameraScaffold {
 public:
-    CameraOutputs update(const CameraInputs&, float) {
-        // TODO: Implement capture state, retention and verified transfer acknowledgements.
-        return {};
-    }
+    CameraOutputs update(const CameraInputs& inputs, float dt);
 
-    ScaffoldResult configureCamera() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult captureFrame() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult associateStereoPair() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult trackCaptureMetadata() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult handleCan() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult connectWifi() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult transferImage() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageBuffer() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult recover() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult measurePerformance() { return ScaffoldResult::NotImplemented; }
+    ScaffoldResult configureCamera();
+    ScaffoldResult captureFrame();
+    ScaffoldResult associateStereoPair();
+    ScaffoldResult trackCaptureMetadata();
+    ScaffoldResult handleCan();
+    ScaffoldResult connectWifi();
+    ScaffoldResult transferImage();
+    ScaffoldResult manageBuffer();
+    ScaffoldResult recover();
+    ScaffoldResult measurePerformance();
 };
