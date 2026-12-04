@@ -36,6 +36,7 @@ def wrap(v):
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--command-topic", default="/cmd_vel")
     parser.add_argument('--output',required=True)
     parser.add_argument('--config')
     parser.add_argument('--wall-timeout',type=float)
@@ -95,13 +96,16 @@ def main():
     subs=[n.create_subscription(Odometry,'/ground_truth/odom',truth_odom,qos_profile_sensor_data),n.create_subscription(Odometry,'/odom',odom,qos_profile_sensor_data),n.create_subscription(PointCloud2,'/cloud_map',mapped,qos_profile_sensor_data),n.create_subscription(RGBDImage,'/capture/rgbd_image',paired,10),n.create_subscription(MapData,'/mapData',lambda m:link_types.update(link.type for link in m.graph.links),10)]
     for side in images:
         subs.append(n.create_subscription(Image,f'/capture/{side}/image',lambda m,s=side:images[s].append(stamp(m)),10))
-    pub=n.create_publisher(Twist,'/cmd_vel',10)
+    pub=n.create_publisher(Twist,args.command_topic,10)
     start=None
     now=0.0
     deadline=time.monotonic()+max(100,duration*2+45)
     if args.wall_timeout:deadline=time.monotonic()+args.wall_timeout
     completed=False
     sequencer=StopGo(schedule,args.mode)
+    progress = dest / 'evaluation-progress.json'
+    progress_tmp = progress.with_suffix('.tmp')
+    last_progress = None
     try:
         while time.monotonic()<deadline:
             rclpy.spin_once(n,timeout_sec=.03)
@@ -113,6 +117,23 @@ def main():
             if start is not None:
                 cmd.linear.x,cmd.angular.z=sequencer.tick(now,len(pairs),motion['stamp'],motion['linear'],motion['angular'],pairs[-1] if pairs else None)
             pub.publish(cmd)
+            if start is None:
+                phase = 'センサー・SLAM待機中'
+            elif sequencer.failed:
+                phase = f'失敗 ({sequencer.failure_detail})'
+            elif sequencer.completed:
+                phase = '評価・結果保存中'
+            elif any(schedule[sequencer.index][1:]):
+                phase = '走行中'
+            elif sequencer.stationary_since is None:
+                phase = '停止待機中'
+            else:
+                phase = '撮影・停止保持中'
+            current = (phase, min(sequencer.index + 1, len(schedule)), len(pairs))
+            if current != last_progress:
+                progress_tmp.write_text(json.dumps(dict(phase=phase, step=current[1], total=len(schedule), pairs=len(pairs))), encoding='utf-8')
+                progress_tmp.replace(progress)
+                last_progress = current
             if sequencer.completed:
                 completed=True
                 break

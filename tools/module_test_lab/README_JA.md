@@ -107,3 +107,10 @@ python3 -m unittest discover -s tests -v
 - 「集計」で検知・誤検知・未検知と遅延を確認する。「PNG・CSV・結果・ログ」から各試験の出力を開く。時系列PNGにはMatplotlibが必要。依存関係とJSON条件は [高速数値試験CLI](../sim_trials/README.md) を参照。
 - 起動時のプロジェクトを試験に固定し、その保存先の `numerical_trials` に履歴と成果物を置く。共有するファイルは試験履歴から開き、既存の「実験記録・チーム共有」で添付する。
 - Ubuntu・WSL上の `/usr/bin/python3` を優先する。別の環境を選ぶには、Lab起動前に `CANSAT_NUMERICAL_PYTHON` に数値CLIを実行可能なPythonを指定する。
+
+
+## Gazebo 試験の開始と診断
+
+- **Gazebo カメラ試験**は推奨条件を読み込んで開きます。「基本条件」で撮影方式、移動距離、停止時間、繰り返し回数を確認し、「自動走行・撮影を開始」を押します。Gazebo・RViz の表示を外すと同じ評価器でヘッドレス実行できます。自動試験への速度指令は試験専用の ROS トピックを使うため、従来の手動操作からは指令できません。
+- **手動走行・観察**を選んだ場合は、従来の `camera-teleop.bat` で操作します。停止は k、観察の終了は Lab の「停止」を使います。
+- **Gazebo 通し試験**では既定条件の Reference Main・Mock Drive/Camera を使えます。「Gazebo を表示」を外すとヘッドレスで実行します。実行欄の E/N/U は数値飛行または Gazebo の地上位置です。空中の軌道は数値モデルとして Lab に表示します。終了後は履歴で結果を選び、失敗時は `gazebo.log`、`bench.log`、`resident.log`、`build.log` を確認します。これらが生成される前の失敗は、実行フォルダの親にある `hybrid-launch.log` を確認します。

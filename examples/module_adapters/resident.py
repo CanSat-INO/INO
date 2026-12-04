@@ -87,6 +87,7 @@ class Bridge:
         self.events = deque(maxlen=8)
         self.stamp = None
         self.progress = None
+        self.report_after = 0
         self.reset = False
         self.hold = False
         self.new_bench = False
@@ -244,7 +245,15 @@ class Bridge:
 
     def tick(self):
         now = time.monotonic_ns()
-        if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
+        publishers = self.node.count_publishers(self.topic)
+        clock_running = self.clock_running(now)
+        if publishers != 1 or not clock_running:
+            if self.mode == 'hybrid' and now >= self.report_after:
+                age = 'unavailable' if self.progress is None else f'{(now - self.progress) / 1e6:.0f} ms'
+                self.node.get_logger().warning(
+                    f'Main input held: {publishers} publisher(s) on {self.topic}, clock update age {age}'
+                )
+                self.report_after = now + 5_000_000_000
             self.invalidate(preserve_controller=True)
         if self.pending is not None:
             sent, event = self.pending

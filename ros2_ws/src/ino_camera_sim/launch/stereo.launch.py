@@ -34,7 +34,7 @@ def launch_nodes(context):
     gui=get('gui').lower()=='true';slam=get('slam').lower()=='true';rviz=get('rviz').lower()=='true'
     bridge=[]
     for topic,ros_type,gz_type,direction in [('/clock','rosgraph_msgs/msg/Clock','gz.msgs.Clock','GZ_TO_ROS'),('/cmd_vel','geometry_msgs/msg/Twist','gz.msgs.Twist','ROS_TO_GZ'),('/ground_truth/odom','nav_msgs/msg/Odometry','gz.msgs.Odometry','GZ_TO_ROS')]:
-        bridge.append(dict(ros_topic_name=topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction=direction))
+        bridge.append(dict(ros_topic_name=get('command_topic') if topic == '/cmd_vel' else topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction=direction))
     for side in ('left','right'):
         for kind,ros_type,gz_type in [('image','sensor_msgs/msg/Image','gz.msgs.Image'),('camera_info','sensor_msgs/msg/CameraInfo','gz.msgs.CameraInfo')]:
             topic=f'/raw/{side}/{kind}'
@@ -62,5 +62,5 @@ def launch_nodes(context):
     return nodes
 
 def generate_launch_description():
-    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':''}
+    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':'','command_topic':'/cmd_vel'}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=launch_nodes)])

@@ -121,8 +121,8 @@ class NumericalTrialTab(QWidget):
         self.controller = QComboBox()
         for label, value in (
             ("SDK（担当者用）", "sdk"),
-            ("Example（接続確認）", "example"),
-            ("Reference Mission（模擬ミッション）", "reference-mission"),
+            ("Example（接続確認・落下／着地検知なし）", "example"),
+            ("Reference Mission（参考アルゴリズム）", "reference-mission"),
             ("Test Double（評価器検証用）", "test-double"),
             ("C++ヘッダーを指定", "custom"),
             ("保存済みworkerを指定", "worker"),

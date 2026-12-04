@@ -51,14 +51,15 @@ def stop(proc):
         except subprocess.TimeoutExpired:continue
         return
 
+command_topic = '/ino_camera_auto_' + uuid.uuid4().hex + '/cmd_vel'
 t=cfg['test']
 duration=9+t['repeats']*(t['step_m']/t['speed_mps']+t['stop_s'])+(t['repeats']-1)*(abs(t['turn_deg'])/t['turn_rate_degps']+t['stop_s'])
 with (out/'launch.log').open('w') as log,(out/'evaluation.log').open('w') as evidence:
     (out/'algorithm.json').write_text(__import__('json').dumps({'Stereo/MaxDisparity':a.stereo_max_disparity},indent=2))
-    proc=subprocess.Popen(['bash',str(ROOT/'scripts/start.sh'),f'gui:={str(a.gui).lower()}',f'rviz:={str(a.gui).lower()}',f'config:={out}/requested.yaml',f'runtime:={out}',f'stereo_max_disparity:={a.stereo_max_disparity}'],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+    proc=subprocess.Popen(['bash',str(ROOT/'scripts/start.sh'),f'gui:={str(a.gui).lower()}',f'rviz:={str(a.gui).lower()}',f'command_topic:={command_topic}',f'config:={out}/requested.yaml',f'runtime:={out}',f'stereo_max_disparity:={a.stereo_max_disparity}'],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
     ev=None
     try:
-        ev_cmd=[sys.executable,str(ROOT/'tools/evaluate.py'),'--output',str(out),'--config',str(out/'requested.yaml'),'--mode',cfg['capture']['mode']]
+        ev_cmd=[sys.executable,str(ROOT/'tools/evaluate.py'),'--output',str(out),'--config',str(out/'requested.yaml'),'--mode',cfg['capture']['mode'],'--command-topic',command_topic]
         if a.wall_timeout:ev_cmd+=['--wall-timeout',str(a.wall_timeout)]
         ev=subprocess.Popen(['bash','-c','source scripts/environment.sh && ino_sim_wait && exec "$@"','evaluator',*ev_cmd], cwd=ROOT, stdout=evidence,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+max(115,duration*2+60)

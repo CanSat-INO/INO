@@ -45,9 +45,11 @@ class CameraPanelTests(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(self.tab.chart.grab().isNull())
 
-    def test_not_ready_until_config_is_loaded(self):
-        self.assertFalse(self.tab.start_button.isEnabled())
-        self.assertFalse(self.tab.test_button.isEnabled())
+    def test_default_config_and_environment_gate(self):
+        if self.tab.environment_ready:
+            self.assertIsNotNone(self.tab.config)
+        self.assertEqual(self.tab.start_button.isEnabled(), self.tab.environment_ready)
+        self.assertEqual(self.tab.test_button.isEnabled(), self.tab.environment_ready)
         self.assertFalse(self.tab.stop_button.isEnabled())
 
     def test_sorted_and_filtered_selection_keeps_correct_result(self):

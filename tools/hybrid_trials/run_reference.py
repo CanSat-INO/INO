@@ -72,6 +72,7 @@ def main():
                                                        stderr=subprocess.STDOUT, start_new_session=True)))
         end = time.monotonic() + a.wall_timeout
         cursor = 0
+        main_seen = False
         while time.monotonic() < end:
             events = out / 'module-events.jsonl'
             if events.exists():
@@ -87,7 +88,15 @@ def main():
                         except ValueError: break
                         cursor = f.tell()
                         if event.get('kind') == 'hybrid_terminal': terminal = event
-            if terminal or any(proc.poll() is not None for _, proc in processes): break
+                        if event.get('kind') == 'main_state': main_seen = True
+            if terminal:
+                break
+            for name, proc in processes:
+                if proc.poll() is not None:
+                    terminal = {'status': 'failed', 'reason': f'{name} exited ({proc.returncode}); see {name}.log'}
+                    break
+            if terminal:
+                break
             time.sleep(.1)
     except KeyboardInterrupt:
         terminal = {'status': 'cancelled', 'reason': 'interrupted'}
@@ -107,7 +116,12 @@ def main():
                     except ProcessLookupError: pass
                     proc.wait()
         for log in logs: log.close()
-    if terminal is None: terminal = {'status': 'failed', 'reason': 'timeout or required process exited'}
+    if terminal is None:
+        blocked = ('mission did not finish' if (out / 'mission-truth.jsonl').stat().st_size
+                   else 'waiting for Gazebo clock and Main readiness') if (out / 'mission-truth.jsonl').exists() else 'waiting for bench startup'
+        if not main_seen:
+            blocked += '; no Main state received'
+        terminal = {'status': 'failed', 'reason': f'wall timeout: {blocked}; see bench.log, gazebo.log and resident.log'}
     (out / 'result.json').write_text(json.dumps(terminal, indent=2) + '\n')
     print(json.dumps(terminal), flush=True)
     return 0 if terminal.get('status') == 'completed' else 1

@@ -102,7 +102,11 @@ class HybridBench(Bench):
             elapsed = (now - self.started_clock) / 1e9
             row = {"phase": phase, "stamp_ns": now, "mission_elapsed_s": elapsed,
                    "position_enu_m": self.last_ground_pos if phase == "ground" else self.air.position(),
-                   "mechanism": self.handoff.mechanism}
+                   "mechanism": self.handoff.mechanism, "main_state": self.last_state,
+                   "capture_count": self.last_capture_id}
+            if self.handoff.state == "waiting" and self.start_phase == "power-on":
+                row["speed_mps"] = math.hypot(*self.air.flight.velocity)
+                row["yaw_deg"] = math.degrees(self.air.yaw)
             self.truth.write(json.dumps(row, allow_nan=False) + "\n")
             self.last_phase = phase
             self.next_truth_ns = now + 100_000_000
