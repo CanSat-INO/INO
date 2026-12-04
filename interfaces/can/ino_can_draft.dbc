@@ -1,0 +1,327 @@
+VERSION "INO CAN STEP12 draft 0.1"
+
+NS_ :
+    CM_
+    BA_DEF_
+    BA_
+    BA_DEF_DEF_
+    VAL_
+
+BS_:
+
+BU_: Main Drive Camera
+
+BO_ 16 EmergencyStop: 8 Main
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Drive,Camera
+ SG_ StopEventId : 32|16@1+ (1,0) [0|65535] "" Drive,Camera
+ SG_ Reason : 48|8@1+ (1,0) [0|255] "" Drive,Camera
+ SG_ Reserved : 56|8@1+ (1,0) [0|255] "" Drive,Camera
+
+BO_ 17 DriveStop: 8 Main
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Drive
+ SG_ StopEventId : 32|16@1+ (1,0) [0|65535] "" Drive
+ SG_ Reason : 48|8@1+ (1,0) [0|255] "" Drive
+ SG_ Reserved : 56|8@1+ (1,0) [0|255] "" Drive
+
+BO_ 33 DriveCriticalFault: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ FaultEventId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ ErrorCode : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ Severity : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 34 CameraCriticalFault: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ FaultEventId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ ErrorCode : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ Severity : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 128 DriveLease: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ LeaseToken : 32|32@1+ (1,0) [0|4294967295] "" Main
+
+BO_ 129 DriveArmRequest: 8 Main
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Drive
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Drive
+ SG_ ArmFlags : 48|8@1+ (1,0) [0|255] "" Drive
+ SG_ Reserved : 56|8@1+ (1,0) [0|255] "" Drive
+
+BO_ 130 DriveArmResult: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ State : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 131 CameraEventLease: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ LeaseToken : 32|32@1+ (1,0) [0|4294967295] "" Main
+
+BO_ 256 DriveCommand: 8 Main
+ SG_ LinearVelocity : 0|12@1- (0.001,0) [-2.047|2.047] "m/s" Drive
+ SG_ AngularVelocity : 12|12@1- (0.005,0) [-10.235|10.235] "rad/s" Drive
+ SG_ Sequence : 24|8@1+ (1,0) [1|255] "" Drive
+ SG_ LeaseToken : 32|32@1+ (1,0) [1|4294967295] "" Drive
+
+BO_ 272 DriveStatus: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ SampleSequence : 32|8@1+ (1,0) [0|255] "" Main
+ SG_ Flags : 40|8@1+ (1,0) [0|255] "" Main
+ SG_ StopState : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 273 TrackVelocity: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ LeftVelocity : 32|12@1- (0.001,0) [-2.048|2.047] "m/s" Main
+ SG_ RightVelocity : 44|12@1- (0.001,0) [-2.048|2.047] "m/s" Main
+ SG_ SampleSequence : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 274 EncoderCountLeft: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ CountModulo : 32|24@1+ (1,0) [0|16777215] "count" Main
+ SG_ SampleSequence : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 275 EncoderCountRight: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ CountModulo : 32|24@1+ (1,0) [0|16777215] "count" Main
+ SG_ SampleSequence : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 276 DriveCommandAck: 8 Drive
+ SG_ LeaseToken : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ Sequence : 32|8@1+ (1,0) [0|255] "" Main
+ SG_ Result : 40|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ Reserved : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 512 DeployPrepare: 8 Main
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Drive
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Drive
+ SG_ Flags : 48|8@1+ (1,0) [0|255] "" Drive
+ SG_ Reserved : 56|8@1+ (1,0) [0|255] "" Drive
+
+BO_ 513 DeployCommand: 8 Main
+ SG_ PermitToken : 0|32@1+ (1,0) [0|4294967295] "" Drive
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Drive
+ SG_ Reserved : 48|16@1+ (1,0) [0|65535] "" Drive
+
+BO_ 520 DeployPermit: 8 Drive
+ SG_ PermitToken : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ LifetimeMs : 48|16@1+ (1,0) [0|65535] "ms" Main
+
+BO_ 528 DeployResult: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ RequestId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ State : 48|7@1+ (1,0) [0|127] "" Main
+ SG_ PhysicallyConfirmed : 55|1@1+ (1,0) [0|1] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 544 MissionStatus: 8 Main
+ SG_ BootTag : 0|32@1+ (1,0) [0|4294967295] "" Drive,Camera
+ SG_ SampleSequence : 32|8@1+ (1,0) [0|255] "" Drive,Camera
+ SG_ Mode : 40|8@1+ (1,0) [0|255] "" Drive,Camera
+ SG_ MissionState : 48|8@1+ (1,0) [0|255] "" Drive,Camera
+ SG_ Flags : 56|8@1+ (1,0) [0|255] "" Drive,Camera
+
+BO_ 768 CaptureCommand: 8 Main
+ SG_ LeaseToken : 0|32@1+ (1,0) [0|4294967295] "" Camera
+ SG_ CaptureId : 32|16@1+ (1,0) [0|65535] "" Camera
+ SG_ Timeout100ms : 48|8@1+ (100,0) [100|15000] "ms" Camera
+ SG_ SettingsId : 56|8@1+ (1,0) [0|255] "" Camera
+
+BO_ 769 CaptureCancel: 8 Main
+ SG_ LeaseToken : 0|32@1+ (1,0) [0|4294967295] "" Camera
+ SG_ CaptureId : 32|16@1+ (1,0) [0|65535] "" Camera
+ SG_ Reserved : 48|16@1+ (1,0) [0|65535] "" Camera
+
+BO_ 770 CaptureRelease: 8 Main
+ SG_ LeaseToken : 0|32@1+ (1,0) [0|4294967295] "" Camera
+ SG_ CaptureId : 32|16@1+ (1,0) [0|65535] "" Camera
+ SG_ Reserved : 48|16@1+ (1,0) [0|65535] "" Camera
+
+BO_ 784 CaptureResult: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ CaptureId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ State : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 785 CameraStatus: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ SampleSequence : 32|8@1+ (1,0) [0|255] "" Main
+ SG_ FreeSlots : 40|8@1+ (1,0) [0|255] "" Main
+ SG_ Flags : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 800 ImageTransferStatus: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ CaptureId : 32|16@1+ (1,0) [0|65535] "" Main
+ SG_ Flags : 48|8@1+ (1,0) [0|255] "" Main
+ SG_ ErrorCode : 56|8@1+ (1,0) [0|255] "" Main
+
+BO_ 1040 DrivePowerStatus: 8 Drive
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ Voltage : 32|16@1+ (0.001,0) [0|65.535] "V" Main
+ SG_ Current : 48|16@1- (0.001,0) [-32.768|32.767] "A" Main
+
+BO_ 1056 CameraPowerStatus: 8 Camera
+ SG_ SessionTag : 0|32@1+ (1,0) [0|4294967295] "" Main
+ SG_ Voltage : 32|16@1+ (0.001,0) [0|65.535] "V" Main
+ SG_ Current : 48|16@1- (0.001,0) [-32.768|32.767] "A" Main
+
+BO_ 1793 MainHeartbeat: 8 Main
+ SG_ BootTag : 0|32@1+ (1,0) [0|4294967295] "" Drive,Camera
+ SG_ Sequence : 32|16@1+ (1,0) [0|65535] "" Drive,Camera
+ SG_ ProtocolVersion : 48|8@1+ (1,0) [0|255] "" Drive,Camera
+ SG_ HealthFlags : 56|8@1+ (1,0) [0|255] "" Drive,Camera
+
+BO_ 1794 DriveHeartbeat: 8 Drive
+ SG_ BootTag : 0|32@1+ (1,0) [0|4294967295] "" Main,Camera
+ SG_ Sequence : 32|16@1+ (1,0) [0|65535] "" Main,Camera
+ SG_ ProtocolVersion : 48|8@1+ (1,0) [0|255] "" Main,Camera
+ SG_ HealthFlags : 56|8@1+ (1,0) [0|255] "" Main,Camera
+
+BO_ 1795 CameraHeartbeat: 8 Camera
+ SG_ BootTag : 0|32@1+ (1,0) [0|4294967295] "" Main,Drive
+ SG_ Sequence : 32|16@1+ (1,0) [0|65535] "" Main,Drive
+ SG_ ProtocolVersion : 48|8@1+ (1,0) [0|255] "" Main,Drive
+ SG_ HealthFlags : 56|8@1+ (1,0) [0|255] "" Main,Drive
+
+CM_ "DRAFT ONLY. Not approved for physical actuation. Session transport and safety semantics pending STEP13.";
+CM_ BO_ 16 "Stop-only; never authorizes motion. Invalid session must not prevent a well-formed stop.";
+CM_ SG_ 16 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 16 Reserved "Transmit zero; reject on nonzero except fail-safe stop.";
+CM_ BO_ 17 "Stop-only; never authorizes motion. Invalid session must not prevent a well-formed stop.";
+CM_ SG_ 17 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 17 Reserved "Transmit zero; reject on nonzero except fail-safe stop.";
+CM_ BO_ 33 "Critical fault assertion. Not a fault-clear message.";
+CM_ SG_ 33 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ BO_ 34 "Critical fault assertion. Not a fault-clear message.";
+CM_ SG_ 34 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ BO_ 128 "Proposed 300 ms receiver-clock motion lease; issue only when armed and permitted.";
+CM_ SG_ 128 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 128 LeaseToken "Nonzero, not reused.";
+CM_ BO_ 129 "Requests arming, not motion; local interlocks decide.";
+CM_ SG_ 129 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 129 RequestId "Nonzero ID; no wrap within session.";
+CM_ SG_ 129 ArmFlags "bit0 arm request; other bits zero.";
+CM_ SG_ 129 Reserved "Transmit zero; reject on nonzero except fail-safe stop.";
+CM_ BO_ 130 "Application response to arm request.";
+CM_ SG_ 130 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 130 RequestId "Nonzero ID; no wrap within session.";
+CM_ BO_ 131 "Proposed 1000 ms receiver-clock event lease; no motion authority.";
+CM_ SG_ 131 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ BO_ 256 "Use receiver-issued live lease. No enable bit: stop uses DriveStop, zero twist is allowed.";
+CM_ SG_ 256 LinearVelocity "Raw -2048 prohibited.";
+CM_ SG_ 256 AngularVelocity "Raw -2048 prohibited.";
+CM_ SG_ 256 Sequence "1..255, strictly increasing within lease; no wrap.";
+CM_ BO_ 272 "Observation only; no permission extension.";
+CM_ SG_ 272 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 272 Flags "b0 moving b1 moving_valid b2 deployed b3 deployed_valid b4 armed b5 fault_active b6-b7 reserved.";
+CM_ BO_ 273 "Estimated/measured belt-equivalent velocity, not ground velocity.";
+CM_ SG_ 273 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 273 LeftVelocity "Raw -2048 unavailable.";
+CM_ SG_ 273 RightVelocity "Raw -2048 unavailable.";
+CM_ BO_ 274 "Optional. Actual encoder count modulo 2^24; send only valid measured count. Same sample sequence for paired snapshot.";
+CM_ SG_ 274 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ BO_ 275 "Optional. Actual encoder count modulo 2^24; send only valid measured count. Same sample sequence for paired snapshot.";
+CM_ SG_ 275 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ BO_ 276 "Latest accepted/rejected command observation; not a motion grant.";
+CM_ SG_ 276 Reserved "Transmit zero; reject on nonzero except fail-safe stop.";
+CM_ BO_ 512 "Request single-use deployment authorization. No actuation.";
+CM_ SG_ 512 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 512 RequestId "Nonzero ID; no wrap within session.";
+CM_ SG_ 512 Flags "b0 release confirmed by Main b1 landing confirmed by Main; not sufficient for local interlock.";
+CM_ SG_ 512 Reserved "Transmit zero; reject on nonzero except fail-safe stop.";
+CM_ BO_ 513 "Commit deployment only with fresh single-use permit bound to session and request.";
+CM_ SG_ 513 RequestId "Nonzero ID; no wrap within session.";
+CM_ BO_ 520 "Single-use authorization; local receiver clock sets expiry. Request ID binds to one current session.";
+CM_ SG_ 520 RequestId "Nonzero ID; no wrap within session.";
+CM_ SG_ 520 LifetimeMs "Provisional; Step 13 determines bounds.";
+CM_ BO_ 528 "Application state; physical confirmation distinct.";
+CM_ SG_ 528 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 528 RequestId "Nonzero ID; no wrap within session.";
+CM_ BO_ 544 "Observation only, not an arm or deployment grant.";
+CM_ SG_ 544 BootTag "Observational low 32 bits of boot identity; not a session credential.";
+CM_ SG_ 544 Flags "b0 release b1 landing b2 separation b3 deployment confirmed; b4-b7 reserved; 0 means not confirmed.";
+CM_ BO_ 768 "Capture start with live Camera event lease. Deadline after acceptance is separate from lease expiry.";
+CM_ SG_ 768 CaptureId "Nonzero ID; no wrap within session.";
+CM_ SG_ 768 SettingsId "0 default; other values require agreed profile table.";
+CM_ BO_ 769 "Uses a current Camera event lease. Release requires verified saved ACK or separately authorized discard policy.";
+CM_ SG_ 769 CaptureId "Nonzero ID; no wrap within session.";
+CM_ BO_ 770 "Uses a current Camera event lease. Release requires verified saved ACK or separately authorized discard policy.";
+CM_ SG_ 770 CaptureId "Nonzero ID; no wrap within session.";
+CM_ BO_ 784 "Application state by capture ID; repeat state idempotently.";
+CM_ SG_ 784 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 784 CaptureId "Nonzero ID; no wrap within session.";
+CM_ BO_ 785 "Periodic camera observation.";
+CM_ SG_ 785 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 785 FreeSlots "255 unavailable.";
+CM_ SG_ 785 Flags "b0 ready b1 wifi_connected b2 wifi_valid b3 buffer_full b4-b7 reserved.";
+CM_ BO_ 800 "Transfer/verified ground receipt details; never inferred from CAN ACK.";
+CM_ SG_ 800 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 800 CaptureId "Nonzero ID; no wrap within session.";
+CM_ SG_ 800 Flags "b0 left sent b1 right sent b2 left saved ACK b3 right saved ACK b4-b7 reserved.";
+CM_ BO_ 1040 "Optional diagnostic. Unavailable fields use sentinel; not independent protection.";
+CM_ SG_ 1040 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 1040 Voltage "Raw 65535 unavailable.";
+CM_ SG_ 1040 Current "Raw -32768 unavailable.";
+CM_ BO_ 1056 "Optional diagnostic. Unavailable fields use sentinel; not independent protection.";
+CM_ SG_ 1056 SessionTag "Receiver-issued session tag; zero is invalid.";
+CM_ SG_ 1056 Voltage "Raw 65535 unavailable.";
+CM_ SG_ 1056 Current "Raw -32768 unavailable.";
+CM_ BO_ 1793 "Observational only. Never extends motion lease.";
+CM_ SG_ 1793 HealthFlags "b0 ready b1 fault b2 emergency_latched b3-b7 reserved.";
+CM_ BO_ 1794 "Observational only. Never extends motion lease.";
+CM_ SG_ 1794 HealthFlags "b0 ready b1 fault b2 emergency_latched b3-b7 reserved.";
+CM_ BO_ 1795 "Observational only. Never extends motion lease.";
+CM_ SG_ 1795 HealthFlags "b0 ready b1 fault b2 emergency_latched b3-b7 reserved.";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 16 0;
+VAL_ 16 Reason 0 "Normal" 1 "Safe" 2 "Emergency" 3 "Finished";
+BA_ "GenMsgCycleTime" BO_ 17 0;
+VAL_ 17 Reason 0 "Normal" 1 "Safe" 2 "Emergency" 3 "Finished";
+BA_ "GenMsgCycleTime" BO_ 33 0;
+VAL_ 33 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+VAL_ 33 Severity 0 "Info" 1 "Warning" 2 "Error" 3 "Critical";
+BA_ "GenMsgCycleTime" BO_ 34 0;
+VAL_ 34 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+VAL_ 34 Severity 0 "Info" 1 "Warning" 2 "Error" 3 "Critical";
+BA_ "GenMsgCycleTime" BO_ 128 100;
+BA_ "GenMsgCycleTime" BO_ 129 0;
+BA_ "GenMsgCycleTime" BO_ 130 0;
+VAL_ 130 State 0 "Pending" 1 "Accepted" 2 "Running" 3 "Acquired" 4 "Held" 5 "Transferred" 6 "Complete" 7 "Failed";
+VAL_ 130 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 131 200;
+BA_ "GenMsgCycleTime" BO_ 256 50;
+BA_ "GenMsgCycleTime" BO_ 272 50;
+VAL_ 272 StopState 0 "Normal" 1 "Safe" 2 "Emergency" 3 "Finished" 255 "Unknown";
+VAL_ 272 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 273 50;
+BA_ "GenMsgCycleTime" BO_ 274 100;
+BA_ "GenMsgCycleTime" BO_ 275 100;
+BA_ "GenMsgCycleTime" BO_ 276 50;
+VAL_ 276 Result 0 "Unknown" 1 "Accepted" 2 "Rejected";
+VAL_ 276 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 512 0;
+BA_ "GenMsgCycleTime" BO_ 513 0;
+BA_ "GenMsgCycleTime" BO_ 520 0;
+BA_ "GenMsgCycleTime" BO_ 528 0;
+VAL_ 528 State 0 "Pending" 1 "Accepted" 2 "Running" 3 "Acquired" 4 "Held" 5 "Transferred" 6 "Complete" 7 "Failed";
+VAL_ 528 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 544 200;
+VAL_ 544 Mode 0 "Basic" 1 "Mapping" 2 "MappingWait" 3 "TerrainNav";
+VAL_ 544 MissionState 0 "Boot" 1 "Standby" 2 "Descent" 3 "LandingCheck" 4 "Separation" 5 "Deployment" 6 "NavInit" 7 "Driving" 8 "Observation" 9 "NavUpdate" 10 "Finished" 11 "Recovering" 12 "SafeStop";
+BA_ "GenMsgCycleTime" BO_ 768 0;
+BA_ "GenMsgCycleTime" BO_ 769 0;
+BA_ "GenMsgCycleTime" BO_ 770 0;
+BA_ "GenMsgCycleTime" BO_ 784 0;
+VAL_ 784 State 0 "Pending" 1 "Accepted" 2 "Running" 3 "Acquired" 4 "Held" 5 "Transferred" 6 "Complete" 7 "Failed";
+VAL_ 784 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 785 200;
+VAL_ 785 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 800 0;
+VAL_ 800 ErrorCode 0 "None" 1 "NotImplemented" 2 "SensorTimeout" 3 "GnssInvalid" 4 "AttitudeInvalid" 5 "EncoderFault" 6 "MotorStall" 7 "Overcurrent" 8 "DeploymentFailed" 9 "CaptureFailed" 10 "StereoPairInvalid" 11 "BufferFull" 12 "CanTimeout" 13 "WifiDisconnected" 14 "StaleCommand" 15 "ProtocolMismatch" 16 "UnexpectedReboot" 17 "InvalidConfiguration" 18 "ClockReset" 19 "InvalidCommand" 20 "Cancelled" 255 "Unknown";
+BA_ "GenMsgCycleTime" BO_ 1040 500;
+BA_ "GenMsgCycleTime" BO_ 1056 500;
+BA_ "GenMsgCycleTime" BO_ 1793 200;
+BA_ "GenMsgCycleTime" BO_ 1794 200;
+BA_ "GenMsgCycleTime" BO_ 1795 200;
