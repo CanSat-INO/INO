@@ -1,0 +1,12 @@
+[
+  {
+    "message": "DriveCommand",
+    "signals": {
+      "LinearVelocity": 0.06,
+      "AngularVelocity": -0.2,
+      "Sequence": 1,
+      "LeaseToken": 305419896
+    },
+    "hex": "3C80FD0178563412"
+  }
+]
