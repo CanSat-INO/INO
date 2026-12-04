@@ -62,7 +62,7 @@ std::optional<ino::CameraStatus> decodeCameraStatus(std::istream& in) {
 class Worker {
 public:
     Worker(std::string role, const std::string& mode)
-        : role_(std::move(role)), example_(mode != "template"), combined_(mode == "combined-example") {}
+        : role_(std::move(role)), example_(mode == "example" || mode == "combined-example"), combined_(mode == "combined-example"), hybrid_(mode == "hybrid") {}
 
     void tick(std::istream& in) {
         std::int64_t now_ns{};
@@ -81,6 +81,9 @@ public:
             settings_ = {};
             main_gate_.invalidate();
             previous_ = now_ns;
+            previous_sim_.reset();
+            hybrid_release_ = hybrid_landing_ = false;
+            hybrid_state_ = -1;
             return;
         }
         const float dt = previous_ ? (now_ns - *previous_) / 1.0e9f : 0.05f;
@@ -89,13 +92,17 @@ public:
             gate_.invalidate();
             return;
         }
-        if (role_ == "main") mainTick(in, event, now, dt);
+        if (role_ == "main") {
+            mainTick(in, event, now, dt);
+            if (hybrid_ && hybrid_state_ >= 0) std::cout << " | state " << hybrid_state_;
+        }
         if (role_ == "drive") driveTick(in, event, now, dt);
         if (role_ == "camera") cameraTick(in, event, now, dt);
     }
 
 private:
     void mainTick(std::istream& in, const std::string& event, ino::Stamp now, float dt) {
+        if (hybrid_ && event != "sensors") return;
         if (event == "sensors") {
             std::int64_t stamp{}, received{};
             int deployed{};
@@ -164,13 +171,41 @@ private:
                     sent_main_sequence_ = 0;
                 }
                 main_inputs_.drive_session = {1, sender, receiver};
-                if (sensors.gnss.meta.valid && gnss_source == 2) {
-                    sensors.gnss.meta.source = ino::Source::Gazebo;
+                if (sensors.gnss.meta.valid && (gnss_source == 2 || gnss_source == 3)) {
+                    sensors.gnss.meta.source = gnss_source == 2 ? ino::Source::Gazebo : ino::Source::ManualFixture;
                     sensors.gnss.meta.stamp = {ino::ClockDomain::Simulation, gnss_stamp};
                     sensors.gnss.meta.received_monotonic_ns = gnss_received;
                 }
                 readStatus(in, now);
-            }
+                sensors.barometer = {};
+                std::string extension;
+                int numerical_imu{}, has_pressure{};
+                if (in >> extension && extension == "hybrid" && in >> numerical_imu >> has_pressure) {
+                    if (numerical_imu == 1 && imu.meta.valid) {
+                        imu.meta.source = ino::Source::ManualFixture;
+                        sensors.attitude.meta.source = ino::Source::ManualFixture;
+                    }
+                    if (has_pressure == 1) {
+                        std::int64_t pressure_stamp{}, pressure_received{};
+                        double pressure{};
+                        if (in >> pressure_stamp >> pressure_received >> pressure &&
+                            pressure_stamp >= 0 && pressure_received > 0 &&
+                            std::isfinite(pressure) && pressure > 0 &&
+                            ino::isFresh({ino::ClockDomain::Monotonic, pressure_received}, now, 750000000)) {
+                            sensors.barometer.meta = {ino::Source::ManualFixture, ino::Calibration::Raw,
+                                {ino::ClockDomain::Simulation, pressure_stamp}, pressure_received, 0, true, {}};
+                            sensors.barometer.pressure_pa = pressure;
+                        }
+                    }
+                    if (hybrid_) {
+                        std::int64_t sim_ns{};
+                        if (!(in >> sim_ns) || sim_ns < 0 || (previous_sim_ && sim_ns <= *previous_sim_)) return;
+                        dt = previous_sim_ ? (sim_ns - *previous_sim_) / 1.0e9f : .02f;
+                        previous_sim_ = sim_ns;
+                        if (!(dt > 0.f) || dt > .3f) { main_gate_.invalidate(); return; }
+                    }
+                } else if (hybrid_) return;
+            } else if (hybrid_) return;
             main_inputs_.virtual_release_confirmed = release == 1;
             main_inputs_.virtual_landing_confirmed = landing == 1;
             main_inputs_.virtual_deployment_confirmed = parsed && deployed == 1;
@@ -182,7 +217,7 @@ private:
                                   now, 750000000);
         main_inputs_.sensors.attitude.meta.valid &= meta.valid;
         auto& gnss = main_inputs_.sensors.gnss.meta;
-        if (gnss.source == ino::Source::Gazebo)
+        if (gnss.source == ino::Source::Gazebo || (gnss.source == ino::Source::ManualFixture && gnss.received_monotonic_ns))
             gnss.valid &= gnss.stamp.ns >= 0 && gnss.received_monotonic_ns &&
                 ino::isFresh({ino::ClockDomain::Monotonic, *gnss.received_monotonic_ns}, now, 750000000);
         auto& drive_status = main_inputs_.drive;
@@ -209,9 +244,14 @@ private:
                 }
             }
         }
+        if (hybrid_) {
+            hybrid_state_ = static_cast<int>(out.state);
+            if (out.state == ino::MissionState::Descent) hybrid_release_ = true;
+            if (hybrid_release_ && out.state == ino::MissionState::Separation) hybrid_landing_ = true;
+        }
         mission_finished_ |= out.state == ino::MissionState::Finished;
-        const ino::DrivePermit permit{main_inputs_.virtual_release_confirmed,
-            main_inputs_.virtual_landing_confirmed, main_inputs_.virtual_deployment_confirmed,
+        const ino::DrivePermit permit{hybrid_ ? hybrid_release_ : main_inputs_.virtual_release_confirmed,
+            hybrid_ ? hybrid_landing_ : main_inputs_.virtual_landing_confirmed, main_inputs_.virtual_deployment_confirmed,
             false, false, main_inputs_.mode};
         const bool explicit_stop = out.stop_request.has_value() || mission_finished_ ||
                                    out.state == ino::MissionState::SafeStop;
@@ -464,6 +504,10 @@ private:
     std::uint64_t boot_{}, receiver_{}, last_capture_{};
     const ino::VelocityLimits limits_{0.2, 0.5};
     ino::DriveGate gate_;
+    bool hybrid_{};
+    bool hybrid_release_{}, hybrid_landing_{};
+    int hybrid_state_{-1};
+    std::optional<std::int64_t> previous_sim_;
     MainScaffold main_;
     MainInputs main_inputs_;
     DriveScaffold drive_;
@@ -476,7 +520,7 @@ int main(int argc, char** argv) {
     if (argc != 3) return 2;
     const std::string role = argv[1], mode = argv[2];
     if ((role != "main" && role != "drive" && role != "camera") ||
-        (mode != "template" && mode != "example" && mode != "combined-example")) return 2;
+        (mode != "template" && mode != "example" && mode != "combined-example" && mode != "hybrid")) return 2;
     Worker worker(role, mode);
     std::cout << std::setprecision(17);
     std::string line;

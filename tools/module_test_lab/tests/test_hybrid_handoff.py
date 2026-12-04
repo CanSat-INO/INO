@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hybrid_trials"))
-from handoff import Handoff, Pose
+from handoff import Handoff, Pose, goal_reached
 
 
 def on_ground():
@@ -54,3 +54,12 @@ def test_deployment_failure_and_timeout_fail_closed():
         handoff.tick(0, 230_000_000, fail_mechanism=fail)
         assert handoff.mechanism == ("failed" if fail else "timeout")
         assert not handoff.motion_ready
+
+
+def test_goal_confirmation_requires_fresh_stopped_pose_and_known_tolerance():
+    pos, goal = (1., 2., 0.), (1.1, 2., 0.)
+    assert goal_reached(pos, 0., 0., 1_000_000_000, 1_100_000_000, goal, .2)
+    assert not goal_reached(pos, 0., 0., 1_000_000_000, 1_600_000_001, goal, .2)
+    assert not goal_reached(pos, .051, 0., 1_000_000_000, 1_100_000_000, goal, .2)
+    assert not goal_reached(pos, 0., 0., 1_000_000_000, 1_100_000_000, goal, None)
+    assert not goal_reached(pos, 0., 0., 1_000_000_000, 1_100_000_000, goal, .05)

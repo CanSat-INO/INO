@@ -76,6 +76,8 @@ class Bridge:
     def __init__(self, node, args):
         self.node = node
         self.role = args.role
+        self.mode = args.mode
+        self.controller_boot = secrets.randbits(63) or 1
         self.topic = f'/bench/{self.role}/input'
         self.output = node.create_publisher(String, f'/bench/{self.role}/output', 20)
         self.receiver = secrets.randbits(63) or 1
@@ -164,7 +166,7 @@ class Bridge:
                     *encoder_fields(data), *drive_settings(data), *track_fields(data)]))
             elif self.role == 'main' and kind == 'sensors':
                 imu = data['sensors'].get('imu') or {}
-                if imu and imu['source'] != 'gazebo':
+                if imu and imu['source'] not in ('gazebo', 'numerical'):
                     raise ValueError('unsupported IMU source')
                 values = imu['acceleration_mps2'] + imu['angular_radps'] if imu else [0] * 6
                 if len(values) != 6:
@@ -177,13 +179,22 @@ class Bridge:
                     raise ValueError('mechanism fixture must be an object')
                 goal = data.get('goal_wgs84') or fixture.get('goal_wgs84')
                 goal_geo = [number(value) for value in goal] if isinstance(goal, list) and len(goal) == 3 else []
-                gnss_source = {'manual_fixture': '1', 'gazebo_navsat': '2'}.get(gnss.get('source'), '0')
+                gnss_source = {'manual_fixture': '1', 'gazebo_navsat': '2', 'numerical': '3'}.get(gnss.get('source'), '0')
                 if gnss_source != '0' and gnss.get('valid') is True:
                     geo = [number(gnss['value'][key]) for key in ('latitude_deg', 'longitude_deg', 'altitude_m')]
                 else:
                     geo = []
                 quat = ([number(value) for value in orientation]
                         if isinstance(orientation, list) and len(orientation) == 4 else [])
+                pressure = data['sensors'].get('pressure') or {}
+                has_pressure = (pressure.get('source') == 'numerical' and pressure.get('valid') is True)
+                extra = ['hybrid', '1' if imu.get('source') == 'numerical' else '0',
+                         '1' if has_pressure else '0']
+                if has_pressure:
+                    extra += [integer(pressure['stamp_ns']), integer(pressure['received_monotonic_ns']),
+                              number(pressure['value'])]
+                if self.mode == 'hybrid':
+                    extra.append(integer(data['control_sim_ns']))
                 self.latest = 'sensors ' + ' '.join([
                     integer(imu['stamp_ns']) if imu else '-1', integer(imu.get('received_monotonic_ns', 0)),
                     '1' if data.get('deployment') == 'deployed' else '0',
@@ -197,7 +208,7 @@ class Bridge:
                     gnss_source,
                     integer(gnss['stamp_ns']) if gnss.get('stamp_ns') is not None else '-1',
                     integer(gnss.get('received_monotonic_ns', 0)),
-                    *self.status_fields(data)])
+                    *self.status_fields(data), *extra])
             elif self.role == 'camera' and kind == 'camera_status':
                 self.settings = 'camera_status ' + ' '.join(camera_fields(data['camera_status']))
             elif self.role == 'camera' and kind == 'capture_input':
@@ -261,8 +272,20 @@ class Bridge:
 
     def publish_reply(self, line, event):
         fields = line.decode('ascii').split()
-        if not fields or event in ('reset', 'new_bench'):
+        if event in ('reset', 'new_bench'):
             return
+        mission_status = None
+        if self.mode == 'hybrid' and '|' in fields:
+            split = fields.index('|')
+            tail, fields = fields[split + 1:], fields[:split]
+            if len(tail) != 2 or tail[0] != 'state':
+                raise RuntimeError('invalid hybrid worker state')
+            mission_status = {'state': int(tail[1]), 'bench_boot_id': self.boot,
+                              'controller_pid': self.process.pid, 'controller_boot': self.controller_boot}
+        if not fields:
+            if mission_status is None:
+                return
+            fields = ['status']
         kind, *values = fields
         if kind in ('capture', 'image_retained'):
             payload = {'capture_id': int(values[0])}
@@ -289,7 +312,8 @@ class Bridge:
             payload = {'detail': ' '.join(values)}
         else:
             raise RuntimeError('native worker returned an unknown action')
-        self.output.publish(String(data=json.dumps({'kind': kind, **payload}, allow_nan=False)))
+        self.output.publish(String(data=json.dumps({'kind': kind, **payload,
+            **({'mission_status': mission_status} if mission_status else {})}, allow_nan=False)))
 
     def close(self):
         self.process.terminate()
@@ -306,7 +330,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('role', choices=('main', 'drive', 'camera'))
     parser.add_argument('binary', type=Path)
-    parser.add_argument('mode', choices=('template', 'example', 'combined-example'))
+    parser.add_argument('mode', choices=('template', 'example', 'combined-example', 'hybrid'))
     args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node(f'ino_sdk_{args.role}')

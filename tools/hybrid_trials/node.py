@@ -15,7 +15,7 @@ from fields import prepare_field, ROOT
 sys.path.insert(0, str(ROOT / "ros2_ws/src/ino_mission_sim/tools"))
 from module_bench import Bench, ROLES
 from air import Air
-from handoff import Handoff, Pose
+from handoff import Handoff, Pose, goal_reached
 
 from nav_msgs.msg import Odometry
 import rclpy
@@ -40,6 +40,8 @@ class HybridBench(Bench):
         self.last_state = None
         self.last_phase = None
         self.last_ground_pos = None
+        self.last_ground_observation = None
+        self.goal_tolerance_m = spec.get("goal_tolerance_m")
         self.admitted = False
         self.ready = False
         self.mission_end = None
@@ -115,7 +117,8 @@ class HybridBench(Bench):
             sensors["pressure"] = {**gnss, "source": "numerical", "value": pressure}
         self.send("main", "sensors", sensors=sensors, deployment=self.deployment,
                   drive_status=self.drive_status, camera_status=self.camera_snapshot(),
-                  goal_wgs84=self.goal, last_capture_id=self.last_capture_id, drive_settings=self.drive_settings)
+                  goal_wgs84=self.goal, last_capture_id=self.last_capture_id, drive_settings=self.drive_settings,
+                  control_sim_ns=self.stamp_ns)
         if self.modes["drive"] == "external" and ground:
             self.send("drive", "drive_settings", drive_settings=self.drive_settings,
                       encoder=self.sensors.get("encoder"), track_odometry=self.track_samples)
@@ -146,6 +149,8 @@ class HybridBench(Bench):
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         self.ready = True
         self.last_ground_pos = [pt.x, pt.y, pt.z]
+        self.last_ground_observation = (stamp, math.hypot(speed.x, speed.y, speed.z),
+                                        math.hypot(omega.x, omega.y, omega.z))
         self.handoff.observe(Pose(pt.x, pt.y, pt.z, yaw), math.hypot(speed.x, speed.y, speed.z),
                              math.hypot(omega.x, omega.y, omega.z), stamp)
 
@@ -180,8 +185,14 @@ class HybridBench(Bench):
                 self.stop_motion()
                 if not self.handoff.motion_ready or not self.admitted:
                     raise ValueError("Main reported finish before an admitted ground drive")
-                self.mission_end = ("completed", "controller finished")
-                self.send("station", "hybrid_terminal", status="completed", reason="controller finished")
+                observation = self.last_ground_observation
+                if observation is None or not goal_reached(
+                        self.last_ground_pos, observation[1], observation[2], observation[0],
+                        self.stamp_ns, self.field.goal_enu_m, self.goal_tolerance_m):
+                    self.fail("finished without fresh stopped goal confirmation")
+                    return
+                self.mission_end = ("completed", "controller finished and ground truth confirmed goal")
+                self.send("station", "hybrid_terminal", status="completed", reason="controller finished and ground truth confirmed goal")
                 return
             super().receive(role, msg)
         except (ValueError, TypeError, KeyError) as error:

@@ -88,3 +88,14 @@ class Handoff:
     @property
     def motion_ready(self):
         return self.state == "ground" and self.mechanism == "deployed"
+
+
+def goal_reached(position, speed, angular, observed_ns, now_ns, goal, tolerance):
+    """Evaluation-only completion check; an unknown tolerance cannot pass."""
+    if (position is None or goal is None or observed_ns is None or
+            tolerance is None or not math.isfinite(tolerance) or tolerance <= 0 or
+            not all(math.isfinite(x) for x in (*position, *goal, speed, angular)) or
+            not 0 <= now_ns - observed_ns <= 500_000_000):
+        return False
+    return (math.hypot(position[0] - goal[0], position[1] - goal[1]) <= tolerance
+            and abs(speed) <= .05 and abs(angular) <= .12)
