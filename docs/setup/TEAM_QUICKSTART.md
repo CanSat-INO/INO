@@ -1,6 +1,6 @@
 # 担当者向け 開発開始ガイド
 
-Ubuntu 26.04 / WSL2のLinuxホームにリポジトリをcloneし、そのルートで作業します。実行前に担当者のブランチを作成します。
+WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは直接導入でUbuntu 26.04を使用します。Ubuntuのホームにcloneし、担当者のブランチを作成します。標準構成はROS 2 Lyrical / Gazebo Jetty / Zenohです。
 
 ```bash
 git clone https://github.com/CanSat-INO/INO.git
@@ -11,6 +11,14 @@ bash scripts/doctor.sh
 ```
 
 別PCでの新規導入は未検証です。エラー時は端末に表示された診断結果と使用したOS・ROSバージョンを記録してください。
+
+描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換えると、ROS・Gazeboを導入せずGUIとC++、数値試験・CSV用の依存を準備します。`bash scripts/doctor.sh --lab-only` はGUIのみの診断です。Zenohを含むROS仮想ベンチには通常のセットアップが必要です。GUIが開かない場合は以下のCLIを使います。
+
+## 地上局・統合試験
+
+地上局は `ground_station/` を編集し、同フォルダーで `npm ci` と `npm run dev` を実行します。Node.jsは別途必要です。[仮想地上局の起動と結果](RELEASE_CHECKLIST.md#地上局)を参照してください。統合試験はLabの既存「仮想センサー単独（外部ROS接続）」から担当プリセットを選び、ログと実験フォルダーの `module-events.jsonl`、画像を確認します。Gazeboが使えないときは数値試験と保存済みCSVを使います。開発中のB1〜B3は本配布に含まれる完成機能ではありません。
+
+プロジェクト作成・切替、実験保存、ZIP出力・取込みは[プロジェクトの使い方](../../tools/module_test_lab/README_PROJECTS_JA.md)と[ZIP共有](../../tools/module_test_lab/README_GIT_ZIP_JA.md)を参照。GitHub共有は画面の公開範囲・認証・明示同意を確認し、使えない場合はZIPで共有します。
 
 ## Main
 

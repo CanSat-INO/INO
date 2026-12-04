@@ -3,11 +3,12 @@
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LAB_ONLY=0; SYSTEM_ONLY=0; SKIP_SYSTEM=0; DRY=0; DEV=0; IME=0
+LAB_ONLY=0; SYSTEM_ONLY=0; SKIP_SYSTEM=0; DRY=0; DEV=0; IME=0; LIGHT=0
 usage() {
  cat <<'HELP'
 Usage: bash scripts/setup.sh [options]
   --lab-only               GUI / offline Test Lab only; no ROS repository changes
+  --light-dev              GUI, C++ and numerical tools; no ROS or Gazebo
   --system-only            ROS / system dependencies only; do not create a venv
   --skip-system-packages   Reuse already installed dependencies; install local Python only
   --with-ime               Install optional Fcitx5/Mozc tools (no user profile overwrite)
@@ -18,7 +19,7 @@ HELP
 }
 for arg in "$@"; do
  case "$arg" in
-  --lab-only) LAB_ONLY=1;; --system-only) SYSTEM_ONLY=1;;
+  --lab-only) LAB_ONLY=1;; --light-dev) LIGHT=1; LAB_ONLY=1;; --system-only) SYSTEM_ONLY=1;;
   --skip-system-packages) SKIP_SYSTEM=1;; --dry-run) DRY=1;; --dev) DEV=1;; --with-ime) IME=1;;
   --help|-h) usage; exit 0;; *) echo "Unknown option: $arg" >&2; exit 2;;
  esac
@@ -61,7 +62,8 @@ if (( ! SKIP_SYSTEM )); then
  fi
  run "${SUDO[@]}" apt-get update
  PACKAGES=("${GUI_PACKAGES[@]}")
- if (( ! LAB_ONLY )); then PACKAGES+=("${ROS_PACKAGES[@]}"); fi
+ if (( LIGHT )); then PACKAGES+=(build-essential cmake python3-numpy python3-yaml python3-matplotlib); fi
+ if (( ! LAB_ONLY )); then PACKAGES+=(cmake "${ROS_PACKAGES[@]}"); fi
  if (( IME )); then PACKAGES+=(fcitx5 fcitx5-mozc fcitx5-config-qt); fi
  run "${SUDO[@]}" apt-get install -y "${PACKAGES[@]}"
 fi

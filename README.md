@@ -5,7 +5,7 @@
 ## 初めて使う人へ
 
 **[クローンから起動までのREADME](docs/setup/README.md)** を参照。
-**班内開発用初期版**です。ソフト班員が実機なしで担当コードを開発・確認するための内部ツールです。正式対象は Ubuntu 26.04 / ROS 2 Lyrical Luth / Gazebo Jetty、仮想ベンチの標準RMWはループバック限定Zenohです。WindowsではWSL2 + WSLgを使用します。[担当別接続](docs/setup/MODULE_BENCH.md) · [検証範囲と既知の制約](docs/setup/RELEASE_CHECKLIST.md)
+**班内開発版 2026.12.04-rc1**。基点は main `a743a9f328f935c413f684131c796fb77d884553`（PR #72 マージ）。配布準備の最終コミットは `git rev-parse HEAD` で確認します。正式対象は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty、仮想ベンチはループバック限定Zenohです。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[Mac導入](docs/setup/MAC_SETUP.md) · [担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証と制約](docs/setup/RELEASE_CHECKLIST.md)
 
 Ubuntu内でcloneし、このフォルダーで初回だけ実行する。
 
@@ -17,7 +17,7 @@ ROSの配布元・Gazebo/SLAM依存・固定版GUI用.venvを準備する。
 Windowsでは **setup-simulation.bat** でも同じ処理を実行できる。
 WSL自体の導入は先に必要。詳しくは[ROS 2の導入README](docs/setup/ROS2.md)。
 
-普段は **start-module-test-lab.bat** を開く。
+Windowsでは **start-module-test-lab.bat**、Ubuntuでは `bash tools/module_test_lab/launch_ino.sh` を使う。描画が重い場合は `bash scripts/setup.sh --light-dev` でGUI・C++・数値試験向けの軽量依存を導入できる（ROS仮想通信には別途ROSとZenohが必要）。
 環境確認は **check-simulation.bat**、起動の問題は[トラブルシューティング](docs/setup/TROUBLESHOOTING.md)。
 
 ## できること

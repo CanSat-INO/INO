@@ -1,14 +1,18 @@
 param(
     [ValidateSet('settings','start','stop-capture','sequential','teleop','compare','lab','setup','doctor')]
     [string]$Action = 'settings',
-    [string]$Distribution = 'Ubuntu'
+    [string]$Distribution = 'Ubuntu-26.04'
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 if ($root -match '^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)(\\.*)$') {
     $Distribution = $Matches[1]
     $linuxRoot = $Matches[2].Replace('\','/')
-} else {
+}
+# Never run a batch action in a differently named 24.04 installation.
+& wsl.exe -d $Distribution -- bash -c 'test -r /etc/os-release && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = 26.04'
+if ($LASTEXITCODE -ne 0) { throw "Ubuntu 26.04 is required. Check WSL with 'wsl -l -v'; selected distribution: $Distribution" }
+if (-not $linuxRoot) {
     $linuxRoot = (& wsl.exe -d $Distribution -- wslpath -u ($root.Replace('\','/'))).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve repository path in WSL.' }
 }

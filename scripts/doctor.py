@@ -1,6 +1,6 @@
 """Read-only clone/environment diagnostic; never installs or starts a simulation."""
 from __future__ import annotations
-import argparse,json,os,shutil,subprocess,sys
+import argparse,json,os,platform,shutil,subprocess,sys
 from pathlib import Path
 sys.dont_write_bytecode=True
 from install_ros2 import os_release,validate_os
@@ -27,6 +27,8 @@ def diagnose(lab_only=False,ros_only=False):
     try:
         info=os_release();distro=validate_os(info);add('Ubuntu',True,info.get('PRETTY_NAME',distro))
     except (OSError,RuntimeError) as exc:add('Ubuntu',False,exc)
+    arch=platform.machine()
+    add('Architecture',arch in ('x86_64','aarch64'),arch+' (arm64 installation remains unverified)' if arch=='aarch64' else arch)
     add('Python',sys.version_info[:2]==({'jazzy': (3,12), 'lyrical': (3,14)}.get(distro)),sys.version.split()[0])
     required=['tools/module_test_lab/app.py','tools/module_test_lab/launch_ino.sh','requirements-gui.txt']
     if not lab_only:required+=['ros2_ws/src/ino_camera_sim/assets/meshes/deployed.obj','ros2_ws/src/ino_camera_sim/assets/meshes/folded.obj','ros2_ws/src/ino_mission_sim/tools/run_mission.py','cansat/sil/build_controller.py']
