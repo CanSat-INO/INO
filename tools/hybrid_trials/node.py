@@ -1,7 +1,7 @@
 """Hybrid virtual bench, keeping the ground bench and its ROS endpoints alive."""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import math
 from pathlib import Path
@@ -256,6 +256,12 @@ def main():
     args = parser.parse_args()
     spec = json.loads(args.spec.read_text())
     field = prepare_field(spec["field"], args.out)
+    if "goal_enu_m" in spec:
+        goal = spec["goal_enu_m"]
+        if (not isinstance(goal, list) or len(goal) != 3 or
+                any(type(v) not in (int, float) or not math.isfinite(v) for v in goal)):
+            parser.error("goal_enu_m must contain three finite coordinates")
+        field = replace(field, goal_enu_m=tuple(goal))
     if set(spec["modes"]) != set(ROLES):
         parser.error("expected full bench role configuration")
     rclpy.init()
