@@ -33,6 +33,10 @@ PR #75のheadは更新されることがあります。必ず配布担当が指�
 
 プロジェクト作成・切替、実験保存、ZIP出力・取込みは[プロジェクトの使い方](../../tools/module_test_lab/README_PROJECTS_JA.md)と[ZIP共有](../../tools/module_test_lab/README_GIT_ZIP_JA.md)を参照。GitHub共有は画面の公開範囲・認証・明示同意を確認し、使えない場合はZIPで共有します。
 
+CAN担当向けの[日本語ガイド（#76のCAN担当ブランチ）](https://github.com/CanSat-INO/INO/blob/18e18274ca796ef0db8b8a32e6d653c6d777979d/interfaces/can/TEAM_GUIDE_JA.md)も参照できます。#76はCAN担当ブランチには統合済みですが、現時点のmainには未統合です。記載のSTEP 13モデルとDBCは合意前のオフライン試作で、実機出力には使いません。mainに入った後は配布候補を更新して確認します。
+
+CAN CIのPython 3.12はそのジョブで選んだバージョンです。Ubuntu 26.04のPython 3.14.4と `cantools==45.3.0` の隔離venvでも、#76のDBC検証、オフライン6試験とCLI、および生成C/C++のスモーク試験に成功しました。これは実機や他のPython環境の保証ではありません。
+
 ## Main
 
 `cansat/development/include/MainScaffold.h` の `update()` を編集します。配布時はTODOです。
@@ -71,7 +75,7 @@ bash scripts/test-module.sh camera
 
 [仮想センサーベンチ](VIRTUAL_BENCH.md) を起動し、`/raw/left/image`、`/raw/right/image` と左右の `camera_info`、IMU、TF、Clockを利用します。Vision担当は自分の独立ROS 2ワークスペースの `src/` 以下でコードを作成・編集し、そのワークスペースで `colcon build`、`source install/setup.bash` の後にノードを起動します。ROSトピックの受信と出力画像・点群・ログを確認します。画像受信にはsensor-data QoSを使用します。校正、視差、点群、SLAMはVision担当が実装します。
 
-カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。PR #71ではLyrical環境で3ケースが完走し、点群777・777・837点を保存、Gazeboなしの再生でROS購読側が777点を受信しました。ライブ点群は利用者が目視確認済みですが、保存点群のRViz画面上の再表示とLab比較グラフの目視は未確認です。時刻警告の原因と長時間安定性、別PCは未検証です。
+カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。PR #71ではLyrical環境で3ケースが完走し、点群777・777・837点を保存、Gazeboなしの再生でROS購読側が777点を受信しました。その保存結果を用い、同じPCのUbuntu 26.04でLabの比較棒グラフとRVizの保存点群の再表示を目視確認しました。ライブ点群は利用者が目視確認済みです。時刻警告の原因と長時間安定性、別PCは未検証です。
 
 ## 共通の確認
 
