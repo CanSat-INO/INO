@@ -1,10 +1,11 @@
 """One validated configuration drives rendering, rectification, TF and capture."""
 from pathlib import Path
 import datetime
+import os
 import sys
 import uuid
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, LogInfo, EmitEvent
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, LogInfo, EmitEvent, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch.events import Shutdown
@@ -41,6 +42,9 @@ def launch_nodes(context):
             bridge.append(dict(ros_topic_name=topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction='GZ_TO_ROS'))
     (out/'bridge.yaml').write_text(yaml.safe_dump(bridge))
     nodes=[LogInfo(msg=f'CanSat run directory: {out}'),Node(package='ros_gz_bridge',executable='parameter_bridge',parameters=[{'config_file':str(out/'bridge.yaml')}],output='screen')]
+    if (gui or rviz) and Path('/mnt/wslg').is_dir() and os.environ.get('DISPLAY'):
+        # WSLg ROS binaries use Ogre GLX even if the Lab itself runs on Wayland.
+        nodes.insert(0, SetEnvironmentVariable('QT_QPA_PLATFORM', 'xcb'))
     if gui:
         nodes.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(Path(get_package_share_directory('ros_gz_sim'))/'launch/gz_sim.launch.py')),launch_arguments={'gz_args':f'-r {world}','on_exit_shutdown':'true'}.items()))
     else:nodes.append(ExecuteProcess(cmd=['gz','sim','-s','-r',str(world)],output='screen',on_exit=[EmitEvent(event=Shutdown(reason='Gazebo exited'))]))

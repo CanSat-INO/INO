@@ -13,6 +13,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Image, PointCloud2
 from sensor_msgs_py import point_cloud2
@@ -58,7 +59,7 @@ def main():
         return 0.,0.
     dest=Path(args.output)
     dest.mkdir(parents=True,exist_ok=True)
-    rclpy.init()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     n=Node('cansat_evaluation',parameter_overrides=[rclpy.parameter.Parameter('use_sim_time',value=True)])
     truth, estimates, images = [], [], {'left':[],'right':[]}
     pairs=[];cloud=[];link_types=set();bridge=CvBridge()
