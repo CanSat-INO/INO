@@ -166,6 +166,9 @@ class LiveTelemetryPlot(QWidget):
         painter.end()
 
 
+from pathlib import Path
+import sqlite3
+
 class RealtimeMonitorTab(QWidget):
     """Offline demo now; future data sources can call push_sample()."""
 
@@ -182,6 +185,13 @@ class RealtimeMonitorTab(QWidget):
         super().__init__(parent)
 
         self.samples = []
+        self._sample_total = 0
+        self._journal = None
+        self._storage_error = None
+        self._journal_directory = (
+            Path.home() / '.local' / 'share' /
+            'cansat-lab' / 'telemetry-sessions'
+        )
         self.demo_time = 0.0
         self._session_mode = None
         self._ros_receiver = None
@@ -229,6 +239,11 @@ class RealtimeMonitorTab(QWidget):
         self.source_label = QLabel("データ元：未取得")
         self.source_label.setWordWrap(True)
         layout.addWidget(self.source_label)
+        self.journal_path_label = QLabel(
+            "自動記録：最初の受信時に開始"
+        )
+        self.journal_path_label.setWordWrap(True)
+        layout.addWidget(self.journal_path_label)
 
         values = QGridLayout()
         self.altitude_label = QLabel("—")
@@ -296,6 +311,47 @@ class RealtimeMonitorTab(QWidget):
         self.save_button.clicked.connect(self.save_csv)
         self.clear_button.clicked.connect(self.clear_session)
 
+
+    def _store_record(self, record):
+        """Persist a validated record before displaying it."""
+        if self._storage_error is not None:
+            return False
+
+        try:
+            if self._journal is None:
+                from telemetry_session_journal import (
+                    TelemetrySessionJournal,
+                )
+                self._journal = TelemetrySessionJournal(
+                    self._journal_directory
+                )
+                self.journal_path_label.setText(
+                    "自動記録：" + str(self._journal.path)
+                )
+
+            self._journal.append(record)
+
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            message = (
+                "記録失敗のため受信を停止しました｜"
+                + type(exc).__name__
+            )
+            self._storage_error = message
+            self.timer.stop()
+            self.stop_button.setEnabled(False)
+
+            if self._ros_receiver is not None:
+                self._ros_error = message
+                self.stop_ros()
+
+            if self._ws_receiver is not None:
+                self.stop_ws()
+
+            self.status_label.setText(message)
+            return False
+
+        return True
+
     def push_sample(self, sample):
         """Accept a normalized telemetry record from any future source."""
 
@@ -341,7 +397,13 @@ class RealtimeMonitorTab(QWidget):
         record["phase"] = str(record["phase"])
         record["source"] = str(record["source"])
 
+        if not self._store_record(record):
+            return False
+
+        self._sample_total += 1
         self.samples.append(record)
+        if len(self.samples) > 240:
+            del self.samples[:-240]
         self.plot.set_samples(self.samples)
 
         self.altitude_label.setText(
@@ -360,13 +422,19 @@ class RealtimeMonitorTab(QWidget):
             else "未取得"
         )
         self.phase_label.setText(record["phase"])
-        self.count_label.setText(str(len(self.samples)))
+        self.count_label.setText(str(self._sample_total))
         self.source_label.setText(
             "データ元：" + record["source"]
         )
+        return True
 
 
     def start_ws(self):
+        if self._storage_error is not None:
+            self.status_label.setText(
+                "記録エラー：記録を確認し、停止後にクリアしてください"
+            )
+            return
         if (
             self._ws_receiver is not None
             or self._ros_receiver is not None
@@ -427,7 +495,8 @@ class RealtimeMonitorTab(QWidget):
             return
 
         try:
-            self.push_sample(record)
+            if not self.push_sample(record):
+                return
         except (ValueError, TypeError, KeyError) as exc:
             self.status_label.setText(
                 "地上局データが不正: " + str(exc)
@@ -479,6 +548,11 @@ class RealtimeMonitorTab(QWidget):
                 )
 
     def start_ros(self):
+        if self._storage_error is not None:
+            self.status_label.setText(
+                "記録エラー：記録を確認し、停止後にクリアしてください"
+            )
+            return
         if (
             self._ros_receiver is not None
             or self.timer.isActive()
@@ -533,7 +607,8 @@ class RealtimeMonitorTab(QWidget):
             return
 
         try:
-            self.push_sample(record)
+            if not self.push_sample(record):
+                return
         except (ValueError, TypeError, KeyError) as exc:
             self.status_label.setText(
                 "ROS 2受信データが不正: " + str(exc)
@@ -616,8 +691,8 @@ class RealtimeMonitorTab(QWidget):
             answer = QMessageBox.question(
                 self,
                 "記録のクリア確認",
-                "メモリ上の未保存データも消去されます。"
-                "必要なら先にCSV保存してください。\n"
+                "画面の記録をクリアします。"
+                "SQLiteの保存済みファイルは削除しません。\n"
                 "現在の記録をクリアしますか？",
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
@@ -626,6 +701,17 @@ class RealtimeMonitorTab(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
 
+        if self._journal is not None:
+            self._journal.close()
+            self._journal = None
+        self._sample_total = 0
+        self._storage_error = None
+        self.journal_path_label.setText(
+            "自動記録：次の受信時に新規作成"
+        )
+        self.start_button.setEnabled(True)
+        self.ros_start_button.setEnabled(True)
+        self.ws_start_button.setEnabled(True)
         self.samples.clear()
         self.plot.set_samples([])
         self.demo_time = 0.0
@@ -645,6 +731,11 @@ class RealtimeMonitorTab(QWidget):
         self.status_label.setText("停止中｜記録なし")
 
     def start_demo(self):
+        if self._storage_error is not None:
+            self.status_label.setText(
+                "記録エラー：記録を確認し、停止後にクリアしてください"
+            )
+            return
         if (
             self.timer.isActive()
             or self._ros_receiver is not None
@@ -699,16 +790,9 @@ class RealtimeMonitorTab(QWidget):
         )
 
     def export_csv(self, path):
-        if not self.samples:
+        if self._journal is None or self._sample_total == 0:
             raise ValueError("保存するデータがありません")
-
-        # Exclusive creation: never overwrite an existing experiment CSV.
-        with open(path, "x", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(
-                handle, fieldnames=self.FIELDS
-            )
-            writer.writeheader()
-            writer.writerows(self.samples)
+        self._journal.export_csv(path)
 
     def save_csv(self):
         if not self.samples:
@@ -760,4 +844,14 @@ class RealtimeMonitorTab(QWidget):
             self._ws_receiver.close()
             self._ws_receiver = None
         self._ros_watchdog.stop()
+        if self._journal is not None:
+            try:
+                self._journal.close()
+            except sqlite3.Error as exc:
+                self.status_label.setText(
+                    "SQLite終了エラー：" + str(exc)
+                )
+                event.ignore()
+                return
+            self._journal = None
         super().closeEvent(event)

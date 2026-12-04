@@ -10,7 +10,7 @@ from realtime_monitor_tab import RealtimeMonitorTab
 
 
 @pytest.fixture
-def tab(monkeypatch):
+def tab(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
 
     def fake_start(self, port=8080):
@@ -22,6 +22,7 @@ def tab(monkeypatch):
     )
 
     widget = RealtimeMonitorTab()
+    widget._journal_directory = tmp_path / 'journals'
     yield widget
     widget.close()
     app.processEvents()
