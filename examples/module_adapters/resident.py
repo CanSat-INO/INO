@@ -100,6 +100,9 @@ class Bridge:
         self.process = subprocess.Popen(
             [str(args.binary.resolve(strict=True)), args.role, args.mode],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, start_new_session=True)
+        if self.diagnostics is not None:
+            self.record('startup', middleware=rclpy.get_rmw_implementation_identifier(),
+                        worker_pid=self.process.pid)
         os.set_blocking(self.process.stdout.fileno(), False)
         node.create_subscription(String, self.topic, self.receive, 20)
         node.create_subscription(ClockMessage, '/clock', self.clock, qos_profile_sensor_data)

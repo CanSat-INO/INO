@@ -46,11 +46,13 @@ def write_timing_summary(out, gui):
     if bench_clock_path.is_file():
         with bench_clock_path.open() as stream:
             bench_clock = [int(row['wall_monotonic_ns']) for row in csv.DictReader(stream)]
+    startup = next((row for row in resident if row['event'] == 'startup'), {})
     last_main_state = next((row.get('state') for row in reversed(events) if row.get('kind') == 'main_state'), None)
     last_main_output = next((row for row in reversed(resident) if row['event'] == 'main_output'), {})
     report = {
         'gui': gui,
         'ros': {key: os.environ.get(key) for key in ('ROS_DISTRO', 'ROS_DOMAIN_ID', 'RMW_IMPLEMENTATION', 'GZ_PARTITION')},
+        'middleware': startup.get('middleware'),
         'sim_to_wall_ratio_observed': clock_ratio,
         'bench_clock_receive_interval': summary(intervals(bench_clock)),
         'clock_source_interval': summary(intervals([row['source_ns'] for row in clock_rows if row.get('source_ns')])),
@@ -125,7 +127,7 @@ def main():
     terminal = None
     cpu_stream = (out / 'process-cpu.csv').open('w', newline='')
     cpu = csv.writer(cpu_stream)
-    cpu.writerow(('wall_monotonic_ns', 'pid', 'pgid', 'lifetime_cpu_percent', 'command'))
+    cpu.writerow(('wall_monotonic_ns', 'pid', 'ppid', 'pgid', 'lifetime_cpu_percent', 'command'))
     next_sample = 0.
     def request_stop(_signum, _frame):
         raise KeyboardInterrupt
@@ -142,12 +144,18 @@ def main():
             if time.monotonic() >= next_sample:
                 now_ns = time.monotonic_ns()
                 groups = {proc.pid for _, proc in processes}
-                snapshot = subprocess.run(['ps', '-eo', 'pid=,pgid=,pcpu=,comm='],
+                snapshot = subprocess.run(['ps', '-eo', 'pid=,ppid=,pgid=,pcpu=,comm='],
                                           capture_output=True, text=True, check=False)
-                for row in snapshot.stdout.splitlines():
-                    pid, pgid, percent, command = row.split(maxsplit=3)
-                    if int(pgid) in groups:
-                        cpu.writerow((now_ns, pid, pgid, percent, command))
+                rows = [row.split(maxsplit=4) for row in snapshot.stdout.splitlines()]
+                owned = {int(pid) for pid, _, pgid, _, _ in rows if int(pgid) in groups}
+                while True:
+                    children = {int(pid) for pid, ppid, _, _, _ in rows if int(ppid) in owned}
+                    if children <= owned:
+                        break
+                    owned.update(children)
+                for row in rows:
+                    if int(row[0]) in owned:
+                        cpu.writerow((now_ns, *row))
                 cpu_stream.flush()
                 next_sample = time.monotonic() + 2.
             events = out / 'module-events.jsonl'
