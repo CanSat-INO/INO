@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hybrid_trials"))
-from handoff import Handoff, Pose, goal_reached
+from handoff import FinishConfirmation, Handoff, Pose, goal_reached
 
 
 def on_ground():
@@ -63,3 +63,13 @@ def test_goal_confirmation_requires_fresh_stopped_pose_and_known_tolerance():
     assert not goal_reached(pos, .051, 0., 1_000_000_000, 1_100_000_000, goal, .2)
     assert not goal_reached(pos, 0., 0., 1_000_000_000, 1_100_000_000, goal, None)
     assert not goal_reached(pos, 0., 0., 1_000_000_000, 1_100_000_000, goal, .05)
+
+
+def test_finish_latch_waits_for_fresh_post_stop_pose_even_when_odometry_precedes_clock():
+    finish = FinishConfirmation(1_000_000_000, 5_000_000_000)
+    pos = goal = (0., 0., 0.)
+    assert finish.check(pos, (1_000_000_000, 0., 0.), 1_000_000_000, 4, goal, .2) == 'waiting'
+    assert finish.check(pos, (1_010_000_000, 0., 0.), 1_000_000_000, 4, goal, .2) == 'waiting'
+    assert finish.check(pos, (1_010_000_000, .051, 0.), 1_010_000_000, 4, goal, .2) == 'waiting'
+    assert finish.check(pos, (1_010_000_000, 0., 0.), 1_010_000_000, 4, goal, .2) == 'confirmed'
+    assert finish.check(pos, (1_010_000_000, 0., 0.), 1_010_000_000, 5_000_000_000, goal, .2) == 'timeout'

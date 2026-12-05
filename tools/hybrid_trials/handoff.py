@@ -99,3 +99,22 @@ def goal_reached(position, speed, angular, observed_ns, now_ns, goal, tolerance)
         return False
     return (math.hypot(position[0] - goal[0], position[1] - goal[1]) <= tolerance
             and abs(speed) <= .05 and abs(angular) <= .12)
+
+
+@dataclass(frozen=True)
+class FinishConfirmation:
+    """Require a stopped observation after the accepted Main finish command."""
+    requested_sim_ns: int
+    deadline_wall_ns: int
+
+    def check(self, position, observation, sim_ns, wall_ns, goal, tolerance):
+        if wall_ns >= self.deadline_wall_ns:
+            return 'timeout'
+        if observation is None:
+            return 'waiting'
+        observed_ns, linear, angular = observation
+        if observed_ns <= self.requested_sim_ns:
+            return 'waiting'
+        if goal_reached(position, linear, angular, observed_ns, sim_ns, goal, tolerance):
+            return 'confirmed'
+        return 'waiting'
