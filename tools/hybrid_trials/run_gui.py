@@ -18,6 +18,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--project-id')
+    p.add_argument('--headless', action='store_true')
     p.add_argument('--progress-jsonl', action='store_true')
     p.add_argument('--field', choices=['standard'], default='standard')
     p.add_argument('--start-phase', choices=['power-on'], default='power-on')
@@ -46,9 +47,12 @@ def main():
         stop = True
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
-    cmd = ['bash', str(ROOT / 'tools/hybrid_trials/run_reference.sh'), '--out', str(a.out), '--gui',
+    cmd = ['bash', str(ROOT / 'tools/hybrid_trials/run_reference.sh'), '--out', str(a.out),
            '--seed', str(a.seed)]
+    if not a.headless:
+        cmd.append('--gui')
     for key, value in settings.items(): cmd.extend(('--' + key.replace('_', '-'), str(value)))
+    a.out.parent.mkdir(parents=True, exist_ok=True)
     log_path = a.out.parent / 'hybrid-launch.log'
     with log_path.open('w') as log:
         child = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -69,14 +73,15 @@ def main():
                 os.killpg(child.pid, signal.SIGTERM); child.wait(timeout=10)
     a.out.mkdir(parents=True, exist_ok=True)
     paths = [('result', 'result.json'), ('events', 'module-events.jsonl'), ('truth', 'mission-truth.jsonl'),
-             ('settings', 'spec.json'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log')]
+             ('settings', 'spec.json'), ('timing-summary', 'timing-summary.json'), ('resident-timing', 'resident-timing.jsonl'),
+             ('bench-clock', 'bench-clock.csv'), ('process-cpu', 'process-cpu.csv'), ('build-log', 'build.log'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log')]
     for side in ('left.png', 'right.png'):
         paths.extend([('image', str(path.relative_to(a.out))) for path in sorted((a.out / 'ground').glob('*/' + side))])
     artifacts = tuple(Artifact(kind, path) for kind, path in paths if (a.out / path).is_file())
     try: result = json.loads((a.out / 'result.json').read_text())
     except (OSError, ValueError): result = {}
     state = 'cancelled' if stop else 'completed' if child.returncode == 0 and result.get('status') == 'completed' else 'failed'
-    reason = None if state == 'completed' else str(result.get('reason') or ('interrupted' if stop else 'runner failed'))
+    reason = None if state == 'completed' else str(result.get('reason') or ('interrupted' if stop else f'runner exited ({child.returncode}); see {log_path}'))
     run = run.update(state, finished_trials=1 if state == 'completed' else 0, reason=reason, artifacts=artifacts)
     emit(run)
     return 0 if state == 'completed' else 130 if state == 'cancelled' else 1

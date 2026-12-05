@@ -1,10 +1,11 @@
 """One validated configuration drives rendering, rectification, TF and capture."""
 from pathlib import Path
 import datetime
+import os
 import sys
 import uuid
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, LogInfo, EmitEvent
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, LogInfo, EmitEvent, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch.events import Shutdown
@@ -34,18 +35,25 @@ def launch_nodes(context):
     gui=get('gui').lower()=='true';slam=get('slam').lower()=='true';rviz=get('rviz').lower()=='true'
     bridge=[]
     for topic,ros_type,gz_type,direction in [('/clock','rosgraph_msgs/msg/Clock','gz.msgs.Clock','GZ_TO_ROS'),('/cmd_vel','geometry_msgs/msg/Twist','gz.msgs.Twist','ROS_TO_GZ'),('/ground_truth/odom','nav_msgs/msg/Odometry','gz.msgs.Odometry','GZ_TO_ROS')]:
-        bridge.append(dict(ros_topic_name=topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction=direction))
+        bridge.append(dict(ros_topic_name=get('command_topic') if topic == '/cmd_vel' else topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction=direction))
     for side in ('left','right'):
         for kind,ros_type,gz_type in [('image','sensor_msgs/msg/Image','gz.msgs.Image'),('camera_info','sensor_msgs/msg/CameraInfo','gz.msgs.CameraInfo')]:
             topic=f'/raw/{side}/{kind}'
             bridge.append(dict(ros_topic_name=topic,gz_topic_name=topic,ros_type_name=ros_type,gz_type_name=gz_type,direction='GZ_TO_ROS'))
     (out/'bridge.yaml').write_text(yaml.safe_dump(bridge))
     nodes=[LogInfo(msg=f'CanSat run directory: {out}'),Node(package='ros_gz_bridge',executable='parameter_bridge',parameters=[{'config_file':str(out/'bridge.yaml')}],output='screen')]
+    if (gui or rviz) and Path('/mnt/wslg').is_dir() and os.environ.get('DISPLAY'):
+        # WSLg ROS binaries use Ogre GLX even if the Lab itself runs on Wayland.
+        nodes.insert(0, SetEnvironmentVariable('QT_QPA_PLATFORM', 'xcb'))
     if gui:
         nodes.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(Path(get_package_share_directory('ros_gz_sim'))/'launch/gz_sim.launch.py')),launch_arguments={'gz_args':f'-r {world}','on_exit_shutdown':'true'}.items()))
     else:nodes.append(ExecuteProcess(cmd=['gz','sim','-s','-r',str(world)],output='screen',on_exit=[EmitEvent(event=Shutdown(reason='Gazebo exited'))]))
     for script in ('rectify.py','capture_gate.py'):
-        nodes.append(ExecuteProcess(cmd=['python3',str(ROOT/'tools'/script),'--config',str(out/'effective.yaml'),'--ros-args','-p','use_sim_time:=true'],output='screen'))
+        args = ['python3', str(ROOT/'tools'/script), '--config', str(out/'effective.yaml'),
+                '--ros-args', '-p', 'use_sim_time:=true']
+        if script == 'capture_gate.py':
+            args.extend(('-r', '/cmd_vel:=' + get('command_topic')))
+        nodes.append(ExecuteProcess(cmd=args, output='screen'))
     for side,index in [('left',1),('right',2)]:
         pos=geometry['positions'][side]
         rect_rot=geometry['raw_rotations'][side]@geometry[f'R{index}'].T
@@ -62,5 +70,5 @@ def launch_nodes(context):
     return nodes
 
 def generate_launch_description():
-    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':''}
+    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':'','command_topic':'/cmd_vel'}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=launch_nodes)])

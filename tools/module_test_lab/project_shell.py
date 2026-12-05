@@ -83,8 +83,10 @@ class ProjectDashboard(QWidget):
         groups = (
             ('センサー・解析', (('センサーCSV解析', 'センサー実験・ログ解析'),)),
             ('実験・記録', (('実験台帳', '実験記録・コード版管理（v16）'), ('結果ダッシュボード', '結果ダッシュボード'))),
-            ('ミッション・制御', (('フェーズ別ミッション', 'フェーズ別ミッション・仮想試験'),
-                             ('Gazeboステレオ', 'Gazebo カメラ試験'),
+            ('シミュレーション', (('Gazebo 通し試験', 'Gazebo 通し試験'),
+                             ('Gazebo カメラ試験', 'Gazebo カメラ試験'),
+                             ('高速数値試験', '高速数値試験'),
+                             ('フェーズ別ミッション', 'フェーズ別ミッション・仮想試験'),
                              ('仮想センサー・SIL', '自律走行・降下・SIL'),
                              ('竹崎フィールド', '竹崎フィールド'),
                              ('仮想通信', 'Main・CAM・Drive 仮想通信検証（v18）'),
@@ -259,7 +261,7 @@ def install_project_shell(window):
     info.setTextFormat(Qt.PlainText)
     def update_connection_status():
         sim_active = any(tab.active() for tab in (
-            window.camera_sim_tab, window.mission_sim_tab, window.takezaki_field_tab))
+            window.camera_sim_tab, window.mission_sim_tab, window.takezaki_field_tab, window.hybrid_trial_tab))
         auto = getattr(window, 'project_auto', None)
         network_busy = getattr(window, '_sync_worker', None) is not None or (
             auto is not None and getattr(auto, 'worker', None) is not None)

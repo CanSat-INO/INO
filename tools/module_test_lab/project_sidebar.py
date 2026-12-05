@@ -276,13 +276,14 @@ class ProjectSidebar(QWidget):
                 )
                 content_layout.addWidget(button)
 
-            checked = self._group_state.get(key, True)
+            checked = self._group_state.get(key, False)
+            group_button.setText(f"{'▾' if checked else '▸'}  {label}")
             group_button.setChecked(checked)
             content.setVisible(checked)
 
             group_button.toggled.connect(
-                lambda value, widget=content, group=key:
-                self._toggle_group(widget, group, value)
+                lambda value, widget=content, group=key, control=group_button, title=label:
+                self._toggle_group(widget, group, value, control, title)
             )
 
             layout.addWidget(group_button)
@@ -309,6 +310,7 @@ class ProjectSidebar(QWidget):
         if page == "feature" and not isinstance(title, str):
             raise ValueError("機能名が必要です")
 
+        changed = (page, title) != (self._selected_page, self._selected_title)
         self._selected_page = page
         self._selected_title = title
 
@@ -318,6 +320,10 @@ class ProjectSidebar(QWidget):
         body = self.scroll.widget()
 
         if body is not None:
+            if changed and page == "feature":
+                group = body.findChild(QPushButton, "projectSidebarGroup" + feature_group_for(title).capitalize())
+                if group is not None:
+                    group.setChecked(True)
             for button in body.findChildren(QPushButton):
                 if button.objectName().startswith(
                     "projectSidebarFeature"
@@ -327,7 +333,8 @@ class ProjectSidebar(QWidget):
                         and button.toolTip() == title
                     )
 
-    def _toggle_group(self, widget, key, checked):
+    def _toggle_group(self, widget, key, checked, button, title):
+        button.setText(f"{'▾' if checked else '▸'}  {title}")
         self._group_state[key] = checked
         widget.setVisible(checked)
 

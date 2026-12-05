@@ -45,7 +45,7 @@ def button_role(text: str) -> str:
     label = str(text).strip()
     if any(word in label for word in ("削除", "全消去", "消去", "クリア")):
         return "danger"
-    if any(word in label for word in ("▶", "実行", "解析", "分析", "一括試験", "一括テスト")):
+    if any(word in label for word in ("▶", "開始", "実行", "解析", "分析", "一括試験", "一括テスト")):
         return "primary"
     if any(word in label for word in ("保存", "出力", "エクスポート", "登録", "共有ZIP")):
         return "success"
@@ -138,7 +138,14 @@ QHeaderView::section {
     border: none; border-right: 1px solid #C5D7EA;
     border-bottom: 1px solid #B3C9E3;
 }
-QTabWidget::pane { border: 0; }
+QTabWidget::pane { border: 1px solid #CCDAE9; background: #FFFFFF; }
+QTabBar::tab { background: #EAF1FA; color: #203755; border: 1px solid #BACBE0; padding: 6px 12px; }
+QTabBar::tab:selected { background: #FFFFFF; border-bottom: 2px solid #2459C5; }
+QTabBar::tab:hover { background: #DCEAFB; }
+QTabBar::tab:disabled { color: #58687E; }
+QComboBox QAbstractItemView, QListWidget { background: #FFFFFF; color: #182B49;
+    selection-background-color: #C8E1FF; selection-color: #12294A; }
+QToolTip { background: #FFFFFF; color: #182B49; border: 1px solid #BACBE0; }
 QScrollArea { background: transparent; border: none; }
 QSplitter::handle { background: #D9E4F0; }
 QSplitter::handle:hover { background: #A2BFE2; }

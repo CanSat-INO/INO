@@ -13,6 +13,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, CameraInfo
 from rtabmap_msgs.msg import RGBDImage
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from stop_go import MAX_SAMPLE_GAP_S, speeds, stationary
 
 class CaptureGate(Node):
     def __init__(self,cfg=None):
@@ -38,6 +40,9 @@ class CaptureGate(Node):
         self.pending = None
         # The generated robot starts at rest. Capture without requiring a keyboard command.
         self.stopped_at = 0.0
+        self.measured_stop = None
+        self.last_odom = None
+        self.waiting_frames = {}
         self.last_pair = -1e9
         self.pair_pub = self.create_publisher(RGBDImage, '/capture/rgbd_image', 10)
         self.pub = {}
@@ -48,14 +53,43 @@ class CaptureGate(Node):
                 self.pub[key] = self.create_publisher(cls, f'/capture/{side}/{kind}', 10)
                 self.subs.append(self.create_subscription(cls, f'/stereo/{side}/{kind}', lambda msg,k=key:self.receive(k,msg), 10))
         self.subs.append(self.create_subscription(Twist, '/cmd_vel', self.command, 10))
+        if self.mode != 'continuous':
+            self.subs.append(self.create_subscription(
+                Odometry, '/ground_truth/odom', self.odometry, qos_profile_sensor_data))
+
+
+    def clear_pending(self):
+        self.pending = None
+        self.waiting_frames.clear()
 
     def command(self, msg):
-        moving = any(abs(x)>1e-5 for x in (msg.linear.x,msg.linear.y,msg.linear.z,msg.angular.x,msg.angular.y,msg.angular.z))
+        moving = any(not math.isfinite(x) or abs(x) > 1e-5
+                     for x in (msg.linear.x,msg.linear.y,msg.linear.z,msg.angular.x,msg.angular.y,msg.angular.z))
         if moving:
             self.stopped_at = None
-            self.pending = None
+            self.clear_pending()
         elif self.stopped_at is None:
-            self.stopped_at = self.get_clock().now().nanoseconds/1e9
+            self.stopped_at = self.get_clock().now().nanoseconds / 1e9
+
+    def odometry(self, msg):
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
+        if self.last_odom == stamp:
+            return
+        if self.last_odom is not None and stamp < self.last_odom:
+            self.stopped_at = None
+            self.last_pair = -1e9
+        if (self.last_odom is not None and not 0 < stamp - self.last_odom <= MAX_SAMPLE_GAP_S
+                or not stationary(*speeds(msg.twist.twist))):
+            self.measured_stop = None
+            self.clear_pending()
+        self.last_odom = stamp
+        if stationary(*speeds(msg.twist.twist)):
+            if self.measured_stop is None:
+                self.measured_stop = stamp
+            for frame_stamp in sorted(self.waiting_frames):
+                if frame_stamp > stamp:
+                    break
+                self.capture(frame_stamp, self.waiting_frames.pop(frame_stamp))
 
     def receive(self, key, msg):
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec/1e9
@@ -69,7 +103,18 @@ class CaptureGate(Node):
         if self.mode == 'continuous':
             self.emit(frame)
             return
-        if self.stopped_at is None or stamp-self.stopped_at<self.get_parameter('settle_time').value:
+        if self.last_odom is None or stamp > self.last_odom:
+            self.waiting_frames[stamp] = frame
+            for old in sorted(self.waiting_frames)[:-12]:
+                del self.waiting_frames[old]
+            return
+        self.capture(stamp, frame)
+
+    def capture(self, stamp, frame):
+        if self.stopped_at is None or self.measured_stop is None:
+            return
+        stop_start = max(self.stopped_at, self.measured_stop)
+        if stamp - stop_start < self.get_parameter('settle_time').value:
             return
         if self.pending is not None:
             if stamp-self.pending[0] > self.quantized_skew + self.frame_tolerance:

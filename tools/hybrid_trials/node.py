@@ -15,10 +15,11 @@ from fields import prepare_field, ROOT
 sys.path.insert(0, str(ROOT / "ros2_ws/src/ino_mission_sim/tools"))
 from module_bench import Bench, ROLES
 from air import Air
-from handoff import Handoff, Pose, goal_reached
+from handoff import FinishConfirmation, Handoff, Pose
 
 from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.qos import qos_profile_sensor_data
 
@@ -36,6 +37,7 @@ class HybridBench(Bench):
         self.start_phase = spec["start_phase"]
         self.started_clock = None
         self.last_step_ns = None
+        self.clock_log = None
         self.next_truth_ns = 0
         self.last_state = None
         self.controller_identity = None
@@ -46,6 +48,8 @@ class HybridBench(Bench):
         self.admitted = False
         self.ready = False
         self.mission_end = None
+        self.finish_confirmation = None
+        self.create_timer(.05, self.confirm_finish, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.world = spec["world"]
         self.destroy_timer(self.telemetry_timer)
         self.create_subscription(Odometry, "/ground_truth/odom", self.truth_pose, qos_profile_sensor_data)
@@ -60,6 +64,8 @@ class HybridBench(Bench):
         previous = self.stamp_ns
         super().clock_update(msg)
         now = self.stamp_ns
+        if self.clock_log is not None:
+            self.clock_log.write(f'{time.monotonic_ns()},{now}\n')
         if self.started_clock is not None and now < previous:
             self.fail("Gazebo clock reset")
             self.handoff.invalidate()
@@ -100,9 +106,22 @@ class HybridBench(Bench):
             self.air.flight.phase() if self.start_phase == "power-on" else "ground_start")
         if phase != self.last_phase or now >= self.next_truth_ns:
             elapsed = (now - self.started_clock) / 1e9
+            position = self.last_ground_pos if phase == "ground" else self.air.position()
             row = {"phase": phase, "stamp_ns": now, "mission_elapsed_s": elapsed,
-                   "position_enu_m": self.last_ground_pos if phase == "ground" else self.air.position(),
-                   "mechanism": self.handoff.mechanism}
+                   "position_enu_m": position, "mechanism": self.handoff.mechanism,
+                   "main_state": self.last_state, "capture_id": self.last_capture_id,
+                   "camera_state": self.camera_status["state"],
+                   "handoff": self.handoff.state, "motion_ready": self.handoff.motion_ready,
+                   "drive_admitted": self.admitted}
+            if position is not None:
+                row["goal_distance_m"] = math.dist(position[:2], self.field.goal_enu_m[:2])
+            if phase == "ground" and self.last_ground_observation is not None:
+                speed = self.last_ground_observation[1]
+                if math.isfinite(speed):
+                    row["speed_mps"] = speed
+            if self.handoff.state == "waiting" and self.start_phase == "power-on":
+                row["speed_mps"] = math.hypot(*self.air.flight.velocity)
+                row["yaw_deg"] = math.degrees(self.air.yaw)
             self.truth.write(json.dumps(row, allow_nan=False) + "\n")
             self.last_phase = phase
             self.next_truth_ns = now + 100_000_000
@@ -187,7 +206,7 @@ class HybridBench(Bench):
             if status.get("blocked"):
                 self.send("station", "blocked_request", detail=status["blocked"], stamp_ns=self.stamp_ns)
             kind = data.get("kind")
-            if kind == "status":
+            if kind == "status" or self.finish_confirmation is not None:
                 return
             if kind == "capture" and self.handoff.state != "ground":
                 raise ValueError("capture requires Gazebo ground handoff")
@@ -196,19 +215,29 @@ class HybridBench(Bench):
                 self.stop_motion()
                 if not self.handoff.motion_ready or not self.admitted:
                     raise ValueError("Main reported finish before an admitted ground drive")
-                observation = self.last_ground_observation
-                if observation is None or not goal_reached(
-                        self.last_ground_pos, observation[1], observation[2], observation[0],
-                        self.stamp_ns, self.field.goal_enu_m, self.goal_tolerance_m):
-                    self.fail("finished without fresh stopped goal confirmation")
-                    return
-                self.mission_end = ("completed", "controller finished and ground truth confirmed goal")
-                self.send("station", "hybrid_terminal", status="completed", reason="controller finished and ground truth confirmed goal")
+                self.finish_confirmation = FinishConfirmation.at_request(
+                    self.stamp_ns, self.last_ground_observation, time.monotonic_ns())
+                self.send("station", "goal_confirmation_pending", stamp_ns=self.stamp_ns,
+                          observation_cutoff_ns=self.finish_confirmation.observation_cutoff_ns)
                 return
             super().receive(role, msg)
         except (ValueError, TypeError, KeyError) as error:
             self.stop_motion()
             self.send("station", "blocked_request", detail=str(error), stamp_ns=self.stamp_ns)
+
+    def confirm_finish(self):
+        if self.finish_confirmation is None or self.mission_end is not None:
+            return
+        self.stop_motion()
+        result = self.finish_confirmation.check(
+            self.last_ground_pos, self.last_ground_observation, self.stamp_ns,
+            time.monotonic_ns(), self.field.goal_enu_m, self.goal_tolerance_m)
+        if not self.handoff.motion_ready or result == 'timeout':
+            self.fail("finished without fresh stopped goal confirmation")
+        elif result == 'confirmed':
+            reason = "controller finished and ground truth confirmed goal"
+            self.mission_end = ("completed", reason)
+            self.send("station", "hybrid_terminal", status="completed", reason=reason)
 
     def request_deployment(self, data):
         self.main_drive_deadline(data)
@@ -229,11 +258,13 @@ class HybridBench(Bench):
             self.send("station", "mechanism_state", state=state, stamp_ns=self.stamp_ns)
 
     def external_motion_ready(self):
-        return self.handoff.motion_ready and self.mission_end is None and super().external_motion_ready()
+        return (self.finish_confirmation is None and self.handoff.motion_ready
+                and self.mission_end is None and super().external_motion_ready())
 
     def command(self, data):
         moving = data["linear_mps"] != 0 or data["angular_radps"] != 0
-        if moving and (not self.handoff.motion_ready or self.mission_end is not None or not self.nav_ready()):
+        if moving and (self.finish_confirmation is not None or not self.handoff.motion_ready
+                       or self.mission_end is not None or not self.nav_ready()):
             raise ValueError("drive blocked until independent handoff, mechanisms and navigation are ready")
         super().command(data)
         if moving and not self.admitted:
@@ -279,7 +310,10 @@ def main():
     with (args.out / "module-events.jsonl").open("x", buffering=1) as log, (args.out / "mission-truth.jsonl").open("x", buffering=1) as truth:
         node = HybridBench(spec, field, log, truth, args.track_width, args.radius)
         try:
-            rclpy.spin(node)
+            with (args.out / "bench-clock.csv").open("x", buffering=1) as clock:
+                clock.write("wall_monotonic_ns,simulation_ns\n")
+                node.clock_log = clock
+                rclpy.spin(node)
         except (KeyboardInterrupt, ExternalShutdownException):
             pass
         finally:

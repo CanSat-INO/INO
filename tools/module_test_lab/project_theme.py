@@ -48,13 +48,22 @@ QFileDialog QAbstractItemView { background: ${surface}; alternate-background-col
 QFileDialog QAbstractItemView::item:selected { background: #315976; color: #FFFFFF; }
 QTableWidget::item { padding: 4px; }
 QHeaderView::section { background: #1B334D; color: #DDEDF8; padding: 7px; border: 1px solid #2B465F; font-weight: 600; }
-QScrollArea, QTabWidget::pane { border: none; background: transparent; }
+QScrollArea { border: none; background: transparent; }
+QTabWidget::pane { border: 1px solid #405C77; background: ${panel}; }
+QTabBar::tab { background: ${button}; color: ${foreground}; border: 1px solid #405C77;
+ padding: 6px 12px; }
+QTabBar::tab:selected { background: #294A65; border-bottom: 2px solid ${accent}; }
+QTabBar::tab:hover { background: #23425B; }
+QTabBar::tab:disabled { color: #8296AA; }
+QComboBox QAbstractItemView::item:selected { background: #315E79; color: #FFFFFF; }
+QCheckBox:disabled, QMenu::item:disabled { color: #8296AA; }
 QScrollBar:vertical { background: #0C1929; width: 13px; }
 QScrollBar::handle:vertical { background: #46627C; min-height: 28px; border-radius: 4px; }
 QScrollBar:horizontal { background: #0C1929; height: 13px; }
 QScrollBar::handle:horizontal { background: #46627C; min-width: 28px; border-radius: 4px; }
 QSplitter::handle { background: #2D465E; }
-QMenu, QMessageBox { background: #102035; color: #E5F0F8; }
+QMenuBar, QMenu, QMessageBox { background: #102035; color: #E5F0F8; }
+QMenuBar::item:selected { background: #294A65; color: #FFFFFF; }
 QMenu::item { padding: 8px 18px; }
 QMenu::item:selected { background: #294A65; }
 QStatusBar { background: #081522; color: #AECCDD; }

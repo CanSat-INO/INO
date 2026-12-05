@@ -63,3 +63,17 @@ class StopGoTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+class PairMotionTests(unittest.TestCase):
+    def test_checks_right_exposure_and_motion_between_exposures(self):
+        from stop_go import pair_motion, stationary
+        samples = [(0.0, 0.0, 0.0), (.05, .08, 0.0), (.10, 0.0, 0.0), (.15, 0.0, 0.0)]
+        evidence = pair_motion(samples, .02, .12)
+        self.assertEqual(evidence, (0.0, .15, .08, 0.0))
+        self.assertFalse(stationary(*evidence[2:]))
+
+    def test_missing_or_gapped_clock_cannot_prove_stop(self):
+        from stop_go import pair_motion
+        samples = [(0.0, 0.0, 0.0), (.5, 0.0, 0.0)]
+        self.assertIsNone(pair_motion(samples, .1, .4))
+        self.assertIsNone(pair_motion(samples, .5, .6))

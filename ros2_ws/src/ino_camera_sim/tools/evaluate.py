@@ -13,6 +13,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Image, PointCloud2
 from sensor_msgs_py import point_cloud2
@@ -20,7 +21,7 @@ from rtabmap_msgs.msg import RGBDImage, MapData
 from cv_bridge import CvBridge
 import cv2
 from design_config import load
-from stop_go import StopGo
+from stop_go import StopGo, pair_motion, speeds, stationary
 from geometry_msgs.msg import Twist
 
 def stamp(m):
@@ -36,6 +37,7 @@ def wrap(v):
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--command-topic", default="/cmd_vel")
     parser.add_argument('--output',required=True)
     parser.add_argument('--config')
     parser.add_argument('--wall-timeout',type=float)
@@ -57,7 +59,7 @@ def main():
         return 0.,0.
     dest=Path(args.output)
     dest.mkdir(parents=True,exist_ok=True)
-    rclpy.init()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     n=Node('cansat_evaluation',parameter_overrides=[rclpy.parameter.Parameter('use_sim_time',value=True)])
     truth, estimates, images = [], [], {'left':[],'right':[]}
     pairs=[];cloud=[];link_types=set();bridge=CvBridge()
@@ -82,6 +84,7 @@ def main():
             delays.append(n.get_clock().now().nanoseconds/1e9-stamp(m))
     motion = {'stamp': None, 'linear': float('inf'), 'angular': float('inf')}
     truth_history = deque(maxlen=20)
+    measured_speeds = []
     truth_received = 0
     failure_diagnostics = None
     def truth_odom(message):
@@ -89,19 +92,22 @@ def main():
         truth_received += 1
         truth_history.append({'monotonic_s': time.monotonic(), 'stamp_s': stamp(message), 'sim_time_s': n.get_clock().now().nanoseconds / 1e9})
         truth.append(pose(message))
-        linear, angular = message.twist.twist.linear, message.twist.twist.angular
-        motion.update(stamp=stamp(message), linear=math.sqrt(linear.x**2+linear.y**2+linear.z**2),
-                      angular=math.sqrt(angular.x**2+angular.y**2+angular.z**2))
+        linear, angular = speeds(message.twist.twist)
+        motion.update(stamp=stamp(message), linear=linear, angular=angular)
+        measured_speeds.append((motion['stamp'], linear, angular))
     subs=[n.create_subscription(Odometry,'/ground_truth/odom',truth_odom,qos_profile_sensor_data),n.create_subscription(Odometry,'/odom',odom,qos_profile_sensor_data),n.create_subscription(PointCloud2,'/cloud_map',mapped,qos_profile_sensor_data),n.create_subscription(RGBDImage,'/capture/rgbd_image',paired,10),n.create_subscription(MapData,'/mapData',lambda m:link_types.update(link.type for link in m.graph.links),10)]
     for side in images:
         subs.append(n.create_subscription(Image,f'/capture/{side}/image',lambda m,s=side:images[s].append(stamp(m)),10))
-    pub=n.create_publisher(Twist,'/cmd_vel',10)
+    pub=n.create_publisher(Twist,args.command_topic,10)
     start=None
     now=0.0
     deadline=time.monotonic()+max(100,duration*2+45)
     if args.wall_timeout:deadline=time.monotonic()+args.wall_timeout
     completed=False
     sequencer=StopGo(schedule,args.mode)
+    progress = dest / 'evaluation-progress.json'
+    progress_tmp = progress.with_suffix('.tmp')
+    last_progress = None
     try:
         while time.monotonic()<deadline:
             rclpy.spin_once(n,timeout_sec=.03)
@@ -113,6 +119,23 @@ def main():
             if start is not None:
                 cmd.linear.x,cmd.angular.z=sequencer.tick(now,len(pairs),motion['stamp'],motion['linear'],motion['angular'],pairs[-1] if pairs else None)
             pub.publish(cmd)
+            if start is None:
+                phase = 'センサー・SLAM待機中'
+            elif sequencer.failed:
+                phase = f'失敗 ({sequencer.failure_detail})'
+            elif sequencer.completed:
+                phase = '評価・結果保存中'
+            elif any(schedule[sequencer.index][1:]):
+                phase = '走行中'
+            elif sequencer.stationary_since is None:
+                phase = '停止待機中'
+            else:
+                phase = '撮影・停止保持中'
+            current = (phase, min(sequencer.index + 1, len(schedule)), len(pairs))
+            if current != last_progress:
+                progress_tmp.write_text(json.dumps(dict(phase=phase, step=current[1], total=len(schedule), pairs=len(pairs))), encoding='utf-8')
+                progress_tmp.replace(progress)
+                last_progress = current
             if sequencer.completed:
                 completed=True
                 break
@@ -183,11 +206,27 @@ def main():
         skews=[abs(r-l) for l,r in pairs]
         stats['median_stereo_skew_s']=float(np.median(skews))
         stats['max_stereo_skew_s']=max(skews)
-    if start is not None:
-        command_times=np.array([command[0] for command in sequencer.commands])
-        stats['captures_during_motion']=sum(
-            any(abs(x)>1e-6 for x in sequencer.commands[max(0,int(np.searchsorted(command_times,pair[0],side='right'))-1)][1:])
-            for pair in pairs if len(command_times) and pair[0]>=command_times[0])
+    samples = sorted(measured_speeds)
+    captures_during_motion = unverified_captures = 0
+    with (dest / 'capture-motion.csv').open('w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(('left_s', 'right_s', 'first_odometry_s', 'last_odometry_s',
+                         'max_linear_mps', 'max_angular_radps', 'verdict'))
+        for left, right in pairs:
+            evidence = pair_motion(samples, left, right)
+            if evidence is None:
+                verdict = 'unverified'
+                unverified_captures += 1
+            elif stationary(*evidence[2:]):
+                verdict = 'stationary'
+            else:
+                verdict = 'moving'
+                captures_during_motion += 1
+            writer.writerow((left, right, *(evidence or (None,) * 4), verdict))
+    stats['captures_during_motion'] = captures_during_motion
+    stats['unverified_captures'] = unverified_captures
+    stats['capture_motion_passed'] = (None if args.mode == 'continuous' else
+                                      bool(pairs) and captures_during_motion == unverified_captures == 0)
     stats['stop_failure']=sequencer.failed
     if failure_diagnostics is not None:
         (dest/'stop_failure_diagnostics.json').write_text(json.dumps(failure_diagnostics, indent=2, allow_nan=False))
@@ -213,7 +252,7 @@ def main():
         w=csv.writer(f);w.writerow(['time','est_x','est_y','est_z','est_yaw','truth_x','truth_y','truth_z','truth_yaw']);w.writerows(rows)
     (dest/'result.json').write_text(json.dumps(stats,indent=2))
     print(json.dumps(stats,indent=2))
-    if not completed or not rows or not stats['cloud_points']:
+    if not completed or not rows or not stats['cloud_points'] or stats['capture_motion_passed'] is False:
         raise SystemExit(1)
 
 if __name__=='__main__':

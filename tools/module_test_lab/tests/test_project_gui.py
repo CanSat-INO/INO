@@ -106,7 +106,7 @@ class ProjectGuiTests(unittest.TestCase):
         self.assertIs(nav.stack.currentWidget(),nav.project_home)
         self.assertIn('CanSat Simulation',self.window.windowTitle())
         targets=('センサー実験・ログ解析','実験記録・コード版管理（v16）',
-                 'フェーズ別ミッション・仮想試験','実験管理・仮想ログ比較（v19）')
+                 'Gazebo 通し試験','実験管理・仮想ログ比較（v19）')
         for number,target in enumerate(targets,1):
             nav.show_home()
             self.click(f'projectQuick{number}')

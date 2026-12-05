@@ -1,9 +1,10 @@
 """Independent, ground-only contact dynamics + stop-camera SLAM navigation."""
 from pathlib import Path
+import os
 import sys
 import yaml
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, EmitEvent
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, EmitEvent, SetEnvironmentVariable
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -52,6 +53,8 @@ def nodes(context):
     (out/'bridge.yaml').write_text(yaml.safe_dump(bridge))
     sim={'use_sim_time':True}
     result=[Node(package='ros_gz_bridge',executable='parameter_bridge',parameters=[{'config_file':str(out/'bridge.yaml')}],output='screen')]
+    if (get('gui') == 'true' or get('rviz') == 'true') and Path('/mnt/wslg').is_dir() and os.environ.get('DISPLAY'):
+        result.insert(0, SetEnvironmentVariable('QT_QPA_PLATFORM', 'xcb'))
     args=['gz','sim','-r',str(world)]
     if get('gui')!='true':args.insert(2,'-s')
     result.append(ExecuteProcess(cmd=args,output='screen',on_exit=[EmitEvent(event=Shutdown(reason='Gazebo exited'))]))

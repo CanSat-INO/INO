@@ -1,5 +1,36 @@
 """Simulation-clock route sequencer with measured stop and capture gates."""
 import math
+from bisect import bisect_left, bisect_right
+
+
+MAX_LINEAR_MPS = .01
+MAX_ANGULAR_RADPS = .05
+MAX_SAMPLE_GAP_S = .15
+
+
+def speeds(twist):
+    return (math.hypot(twist.linear.x, twist.linear.y, twist.linear.z),
+            math.hypot(twist.angular.x, twist.angular.y, twist.angular.z))
+
+
+def stationary(linear, angular):
+    return abs(linear) <= MAX_LINEAR_MPS and abs(angular) <= MAX_ANGULAR_RADPS
+
+
+def pair_motion(samples, left, right):
+    """Report the measured speed envelope over both exposures and their interval."""
+    earlier, later = sorted((left, right))
+    first = bisect_right(samples, (earlier, math.inf, math.inf)) - 1
+    last = bisect_left(samples, (later,))
+    if first < 0 or last >= len(samples):
+        return None
+    interval = samples[first:last + 1]
+    if any(b[0] - a[0] > MAX_SAMPLE_GAP_S for a, b in zip(interval, interval[1:])):
+        return None
+    if not all(math.isfinite(value) for row in interval for value in row):
+        return None
+    return interval[0][0], interval[-1][0], max(row[1] for row in interval), max(row[2] for row in interval)
+
 
 
 class StopGo:
@@ -44,7 +75,7 @@ class StopGo:
         if stopping:
             measured = (truth_time is not None and 0 <= now - truth_time <= .5 and
                         math.isfinite(linear_speed) and math.isfinite(angular_speed) and
-                        abs(linear_speed) <= .01 and abs(angular_speed) <= .05)
+                        stationary(linear_speed, angular_speed))
             if not measured:
                 self.pair_count_at_stop = None
                 self.stationary_since = None

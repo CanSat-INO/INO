@@ -39,6 +39,22 @@ EVENT_NAMES = {
 }
 
 
+SCENARIO_HINTS = {
+    "crane": "標準のクレーン上昇・放出・降下・着地",
+    "sway": "クレーン懸垂中に揺れがある",
+    "opening": "パラシュートの開きが速い",
+    "low": "低い高度から放出",
+    "wind": "平均風と乱れがある",
+    "ring": "着地後に振動と跳ね返りが続く",
+    "sensor-faults": "GNSS・IMU・気圧計に欠損や遅延がある",
+    "no-release": "放出が発生しない",
+    "no-contact": "地表との接触が発生しない",
+    "ascent-stop": "上昇を一度停止してから再開する",
+    "long-wait": "上空待機が長い",
+    "soft-landing": "早期のパラシュート展開と緩やかな着地",
+}
+
+
 def numerical_python():
     default = "/usr/bin/python3" if Path("/usr/bin/python3").is_file() else sys.executable
     return os.environ.get("CANSAT_NUMERICAL_PYTHON", default)
@@ -121,8 +137,8 @@ class NumericalTrialTab(QWidget):
         self.controller = QComboBox()
         for label, value in (
             ("SDK（担当者用）", "sdk"),
-            ("Example（接続確認）", "example"),
-            ("Reference Mission（模擬ミッション）", "reference-mission"),
+            ("Example（接続確認・落下／着地検知なし）", "example"),
+            ("Reference Mission（参考アルゴリズム）", "reference-mission"),
             ("Test Double（評価器検証用）", "test-double"),
             ("C++ヘッダーを指定", "custom"),
             ("保存済みworkerを指定", "worker"),
@@ -146,6 +162,10 @@ class NumericalTrialTab(QWidget):
         simple = QWidget()
         simple_form = QFormLayout(simple)
         simple_form.addRow("シナリオ", self.scenario)
+        scenario_hint = QLabel()
+        scenario_hint.setWordWrap(True)
+        self.scenario.currentTextChanged.connect(lambda name: scenario_hint.setText(SCENARIO_HINTS.get(name, "")))
+        simple_form.addRow(scenario_hint)
         simple_form.addRow("Seed", self.seed)
         self.scenarios = QListWidget()
         self.scenarios.setMaximumHeight(114)
@@ -277,6 +297,10 @@ class NumericalTrialTab(QWidget):
             return
         self.scenario.addItems(names)
         self.scenarios.addItems(names)
+        for index, name in enumerate(names):
+            hint = SCENARIO_HINTS.get(name, "")
+            self.scenario.setItemData(index, hint, Qt.ItemDataRole.ToolTipRole)
+            self.scenarios.item(index).setToolTip(hint)
         self.scenarios.item(0).setSelected(True)
         self.status.setText("実行条件を選んでください。")
         self._refresh_controls()
@@ -482,6 +506,11 @@ class NumericalTrialTab(QWidget):
 
     def _show_metrics(self, data, single):
         items = data["evaluation"]
+        headers = (
+            ["判定", "検知", "誤検知", "未検知", "初回時刻 (s)", "遅延 (s)"] if single
+            else ["判定", "検知率", "誤検知率", "未検知率", "遅延 中央値 (s)", "遅延 p95 (s)"]
+        )
+        self.metrics.setHorizontalHeaderLabels(headers)
         self.metrics.setRowCount(len(items))
         for row, (name, value) in enumerate(items.items()):
             if single:
@@ -489,7 +518,7 @@ class NumericalTrialTab(QWidget):
                 false = "あり" if value["false_positive_s"] else "なし"
                 miss = "未検知" if value["missed"] else "—"
                 latency = seconds(value["delay_s"])
-                columns = [EVENT_NAMES.get(name, name), detected, false, miss, latency, latency]
+                columns = [EVENT_NAMES.get(name, name), detected, false, miss, seconds(value.get("first_s")), latency]
             else:
                 columns = [EVENT_NAMES.get(name, name), rate(value["detection_rate"]),
                            rate(value["false_positive_trial_rate"]), rate(value["miss_rate"]),
