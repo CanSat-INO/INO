@@ -48,7 +48,9 @@ def main():
     build = ['g++', '-std=c++17', '-O1', '-I' + str(ROOT / 'interfaces/include'),
              '-I' + str(ROOT / 'cansat/development/include'),
              '-DINO_TRIAL_CONTROLLER_HEADER="' + str(header) + '"',
-             str(ROOT / 'examples/module_adapters/resident.cpp'), '-o', str(binary)]
+             str(ROOT / 'examples/module_adapters/resident.cpp'),
+             str(ROOT / 'cansat/development/src/DriveScaffold.cpp'),
+             str(ROOT / 'cansat/development/src/CameraScaffold.cpp'), '-o', str(binary)]
     with (out / 'build.log').open('w') as f:
         subprocess.run(build, stdout=f, stderr=subprocess.STDOUT, check=True)
     cmds = [

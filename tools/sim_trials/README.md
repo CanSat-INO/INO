@@ -9,7 +9,7 @@ UbuntuのシステムPython、NumPy、PyYAML、C++17対応g++を使用。ROS、G
 /usr/bin/python3 -m unittest discover -s tools/sim_trials -p test_trials.py
 ```
 
-出力先は新しいディレクトリを指定する。 `sdk` は既存の `cansat/development/include/MainScaffold.h` を使い、配布時のTODOは判定を出さない。別の担当コードは同ヘッダーをベースにした信頼できる `.h` / `.hpp` のパスを `--controller` に指定する。 `example` は接続確認専用。 `test-double` は固定tickで状態を変更する評価器検証用で、意図的な誤検知・禁止要求を含む。旧CLIの `reference` は同じTest Doubleの別名。 `reference-mission` は正常クレーンシナリオ向けにセンサーだけで状態遷移する参考実装で、機器への出力要求は行わない。参考実装の数値は仮想条件に合わせた例であり、実機の閾値や合格基準には使わない。
+出力先は新しいディレクトリを指定する。 `sdk` は `cansat/development/include/MainScaffold.h` と `cansat/development/src/MainScaffold.cpp` を使い、配布時のTODOは判定を出さない。別の担当コードは同ヘッダーをベースにした信頼できる `.h` / `.hpp` のパスを `--controller` に指定する。 `example` は接続確認専用。 `test-double` は固定tickで状態を変更する評価器検証用で、意図的な誤検知・禁止要求を含む。旧CLIの `reference` は同じTest Doubleの別名。 `reference-mission` は正常クレーンシナリオ向けにセンサーだけで状態遷移する参考実装で、機器への出力要求は行わない。参考実装の数値は仮想条件に合わせた例であり、実機の閾値や合格基準には使わない。
 
 ## 条件と拡張境界
 
@@ -39,7 +39,7 @@ UbuntuのシステムPython、NumPy、PyYAML、C++17対応g++を使用。ROS、G
 
 ## 担当コードの接続と入力の読み方
 
-1. `cansat/development/include/MainScaffold.h` を担当ヘッダーにコピーし、 `MainScaffold::update(const MainInputs&, float)` の中身を実装する。 `MainInputs`・ `MainOutputs` の宣言とクラス名を保つ。ヘッダーとそこから参照する実装だけでC++17としてコンパイルできる形にする。数値試験側が試験ごとに新規プロセスとControllerを作り、試験内の全tickで再利用する。
+1. 標準SDKは `cansat/development/src/MainScaffold.cpp` の `MainScaffold::update(const MainInputs&, float)` を編集する。宣言と担当の状態は対応する `include/MainScaffold.h` に置く。独自ヘッダーを指定する場合は、従来どおりヘッダー単独でC++17としてコンパイルできる形にする。数値CLIの独自複数.cpp指定は未対応。数値試験側が試験ごとに新規プロセスとControllerを作り、試験内の全tickで再利用する。
 2. `--controller /path/to/my_main.hpp`、シナリオ、Seed、新規出力先を指定する。接続確認には `example`、評価器検証には `test-double`、正常系の参考には `reference-mission` を使う。
 3. `sensors.csv` と `events.csv` を時刻で照合し、 `result.json` の `evaluation` と `requests` で検知・誤検知・遅延・禁止要求を確認する。 `ground_truth.json` は試験後の照合用。 `times_s` は状態へ入るたびに記録し、同じ状態の継続は再判定に数えない。 `delay_s` は最初の真値以降の判定まで。真値が発生していないときの判定は誤検知で、未検知には数えない。
 

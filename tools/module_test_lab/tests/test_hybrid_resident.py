@@ -11,7 +11,9 @@ def test_numerical_sensor_extension_and_stale_pressure(tmp_path):
     subprocess.run(['g++', '-std=c++17', '-O0', '-I' + str(ROOT / 'interfaces/include'),
                     '-I' + str(ROOT / 'cansat/development/include'),
                     '-DINO_TRIAL_CONTROLLER_HEADER="' + str(header) + '"',
-                    str(ROOT / 'examples/module_adapters/resident.cpp'), '-o', str(binary)], check=True)
+                    str(ROOT / 'examples/module_adapters/resident.cpp'),
+                    str(ROOT / 'cansat/development/src/DriveScaffold.cpp'),
+                    str(ROOT / 'cansat/development/src/CameraScaffold.cpp'), '-o', str(binary)], check=True)
     # Existing fields and status are unchanged; the optional suffix identifies numerical samples.
     base = ('sensors 0 100 0 0 0 9.8 0 0 0 1 0 0 0 1 '
             '1 30.4 130.9 0 0 0 0 11 22 10 0 3 0 100 0 0')
@@ -29,7 +31,9 @@ def test_hybrid_keeps_one_controller_and_uses_simulation_ticks(tmp_path):
     subprocess.run(['g++', '-std=c++17', '-O0', '-I' + str(ROOT / 'interfaces/include'),
                     '-I' + str(ROOT / 'cansat/development/include'),
                     '-DINO_TRIAL_CONTROLLER_HEADER="' + str(header) + '"',
-                    str(ROOT / 'examples/module_adapters/resident.cpp'), '-o', str(binary)], check=True)
+                    str(ROOT / 'examples/module_adapters/resident.cpp'),
+                    str(ROOT / 'cansat/development/src/DriveScaffold.cpp'),
+                    str(ROOT / 'cansat/development/src/CameraScaffold.cpp'), '-o', str(binary)], check=True)
     base = ('sensors 0 100 0 0 0 9.8 0 0 0 1 0 0 0 1 '
             '1 30.4 130.9 0 0 0 0 11 22 10 0 3 0 100 0 0')
     first = '100 ' + base + ' hybrid 1 1 0 100 101325 1000000000'

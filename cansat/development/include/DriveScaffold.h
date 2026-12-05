@@ -15,24 +15,21 @@ struct DriveOutputs {
 
 class DriveScaffold {
 public:
-    DriveOutputs update(const DriveInputs&, float) {
-        // TODO: Implement differential kinematics, encoder conversion, limits and speed control.
-        return {};
-    }
+    DriveOutputs update(const DriveInputs& inputs, float dt);
 
-    ScaffoldResult configureMotorDriver() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult setPwm() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult driveForward() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult driveReverse() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult turn() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult stop() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageDeployment() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult trackState() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult handleCan() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult validateCommand() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult checkExpiry() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult safeStop() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult assessFault() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult recover() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult measurePerformance() { return ScaffoldResult::NotImplemented; }
+    ScaffoldResult configureMotorDriver();
+    ScaffoldResult setPwm();
+    ScaffoldResult driveForward();
+    ScaffoldResult driveReverse();
+    ScaffoldResult turn();
+    ScaffoldResult stop();
+    ScaffoldResult manageDeployment();
+    ScaffoldResult trackState();
+    ScaffoldResult handleCan();
+    ScaffoldResult validateCommand();
+    ScaffoldResult checkExpiry();
+    ScaffoldResult safeStop();
+    ScaffoldResult assessFault();
+    ScaffoldResult recover();
+    ScaffoldResult measurePerformance();
 };
