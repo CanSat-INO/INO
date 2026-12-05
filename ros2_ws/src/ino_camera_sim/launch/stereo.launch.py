@@ -48,6 +48,13 @@ def launch_nodes(context):
     if gui:
         nodes.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(Path(get_package_share_directory('ros_gz_sim'))/'launch/gz_sim.launch.py')),launch_arguments={'gz_args':f'-r {world}','on_exit_shutdown':'true'}.items()))
     else:nodes.append(ExecuteProcess(cmd=['gz','sim','-s','-r',str(world)],output='screen',on_exit=[EmitEvent(event=Shutdown(reason='Gazebo exited'))]))
+    if get('manual_control') == 'true':
+        topic = get('command_topic')
+        if topic == '/cmd_vel':
+            raise ValueError('Lab manual driving requires a dedicated command topic')
+        nodes.append(ExecuteProcess(
+            cmd=['/usr/bin/python3', str(ROOT/'tools/manual_drive.py'), str(out/'manual-lease.json'), topic],
+            output='screen', on_exit=[EmitEvent(event=Shutdown(reason='Manual drive watchdog exited'))]))
     for script in ('rectify.py','capture_gate.py'):
         args = ['python3', str(ROOT/'tools'/script), '--config', str(out/'effective.yaml'),
                 '--ros-args', '-p', 'use_sim_time:=true']
@@ -70,5 +77,5 @@ def launch_nodes(context):
     return nodes
 
 def generate_launch_description():
-    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':'','command_topic':'/cmd_vel'}
+    defaults={'config':str(ROOT/'config/design.yaml'),'capture_mode':'','runtime':'','database':'','gui':'true','slam':'true','rviz':'true','stereo_max_disparity':'','command_topic':'/cmd_vel','manual_control':'false'}
     return LaunchDescription([*[DeclareLaunchArgument(k,default_value=v) for k,v in defaults.items()],OpaqueFunction(function=launch_nodes)])

@@ -77,6 +77,31 @@ class CameraPanelTests(unittest.TestCase):
         self.tab.matrix.setPlainText('{"camera.height_m": [0.12]}')
         self.assertEqual(self.tab.comparison_matrix(), ({'camera.height_m': [.12]}, 1))
 
+    def test_jog_focus_loss_releases_lease(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QFocusEvent
+
+        with TemporaryDirectory() as folder, patch.object(self.tab, 'active', return_value=True):
+            self.tab.manual_lease = Path(folder) / 'lease.json'
+            self.tab.manual_panel.show()
+            self.tab.show()
+            self.tab.activateWindow()
+            button = self.tab.manual_buttons['forward']
+            button.setFocus()
+            self.app.processEvents()
+            button.setDown(True)
+            self.tab.begin_jog('forward')
+            self.assertTrue(self.tab.jog_timer.isActive())
+            self.assertEqual(json.loads(self.tab.manual_lease.read_text())['direction'], 'forward')
+            self.app.sendEvent(button, QFocusEvent(QEvent.Type.FocusOut))
+            self.assertFalse(self.tab.jog_timer.isActive())
+            self.assertIsNone(json.loads(self.tab.manual_lease.read_text())['direction'])
+            self.tab.refresh_jog()
+            self.assertIsNone(self.tab.manual_direction)
+
     def test_missing_saved_cloud_does_not_launch_process(self):
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as temp:

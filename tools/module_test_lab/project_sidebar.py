@@ -57,6 +57,7 @@ class ProjectSidebar(QWidget):
         super().__init__(parent)
 
         self.setObjectName("projectSidebar")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._collapsed = False
         self._group_state = {}
         self._selected_page = "home"
@@ -233,6 +234,7 @@ class ProjectSidebar(QWidget):
 
             for index, title in entries:
                 button = ElidedFeatureButton(title)
+                button.setMinimumHeight(32)
                 button.setObjectName(
                     f"projectSidebarFeature{index}"
                 )
