@@ -52,3 +52,26 @@ def test_artifact_preview_rejects_links_outside_run(tmp_path):
     (folder / "report.json").symlink_to(outside)
     with pytest.raises(ValueError):
         owned_artifact(folder, "report.json")
+
+
+@pytest.mark.parametrize("during_startup", [False, True])
+def test_replay_stop_notifies_the_viewer_only_once(monkeypatch, during_startup):
+    from unittest.mock import Mock
+    from PySide6.QtCore import QProcess
+
+    app = QApplication.instance() or QApplication([])
+    tab = HybridTrialTab()
+    viewer = Mock()
+    viewer.state.return_value = (QProcess.ProcessState.Starting if during_startup else QProcess.ProcessState.Running)
+    monkeypatch.setattr(tab, "viewer", viewer)
+    for _ in range(4):
+        tab.stop()
+    if during_startup:
+        viewer.terminate.assert_not_called()
+        viewer.state.return_value = QProcess.ProcessState.Running
+        tab._stop_replay_if_requested()
+        tab.stop()
+    viewer.terminate.assert_called_once_with()
+    assert tab.viewer_stopping
+    assert not tab.stop_button.isEnabled()
+    assert app is not None

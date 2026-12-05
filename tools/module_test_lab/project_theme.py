@@ -1,4 +1,4 @@
-"""Dark UI chrome with readable light plotting canvases in existing analyzers."""
+"""Light and dark Lab chrome with the existing analysis canvases."""
 from __future__ import annotations
 import re
 from string import Template
@@ -72,38 +72,60 @@ QToolTip { background: #203B54; color: #FFFFFF; border: 1px solid #80B4CA; paddi
 ''').substitute({**DARK_UI_COLORS, **DARK_UI_METRICS})
 
 
-def apply_space_theme(window):
+def apply_space_theme(window, *, dark=True):
     from PySide6.QtWidgets import QWidget, QScrollArea
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QPalette, QColor
-    # 完成したテーマを末尾で一度だけ適用する
+    from gui_theme_v13 import MAIN_STYLESHEET
+    background, foreground, surface, button = (
+        ('#07101D', '#DFEAF5', '#0B1829', '#162A40') if dark else
+        ('#F5F8FD', '#182B49', '#FFFFFF', '#EAF1FA')
+    )
     palette = window.palette()
-    for role, color in ((QPalette.Window, '#07101D'), (QPalette.WindowText, '#DFEAF5'),
-                        (QPalette.Base, '#0B1829'), (QPalette.Text, '#DFEAF5'),
-                        (QPalette.Button, '#162A40'), (QPalette.ButtonText, '#DFEAF5')):
+    for role, color in ((QPalette.Window, background), (QPalette.WindowText, foreground),
+                        (QPalette.Base, surface), (QPalette.Text, foreground),
+                        (QPalette.Button, button), (QPalette.ButtonText, foreground)):
         palette.setColor(role, QColor(color))
     window.setPalette(palette)
     # Convert old inline QSS only. Existing QPainter plot colors remain intact.
-    def foreground(match):
+    def foreground_match(match):
         color = match.group(1)
         mean = sum(int(color[i:i+2], 16) for i in (1, 3, 5)) / 765
         return 'color: #DDECF8' if mean < .65 else match.group(0)
-    def background(match):
+    def background_match(match):
         color = match.group(2)
         mean = sum(int(color[i:i+2], 16) for i in (1, 3, 5)) / 765
         return match.group(1) + ': #11263B' if mean > .68 else match.group(0)
+    sidebar = getattr(window, 'project_sidebar', None)
+
+    def in_sidebar(widget):
+        return sidebar is not None and (widget is sidebar or sidebar.isAncestorOf(widget))
+
     for widget in window.findChildren(QWidget):
+        if in_sidebar(widget):
+            continue
         css = widget.styleSheet()
-        if css:
-            css = re.sub(r'(?<![-\w])color\s*:\s*(#[0-9a-fA-F]{6})', foreground, css)
-            css = re.sub(r'(background(?:-color)?)\s*:\s*(#[0-9a-fA-F]{6})', background, css)
-            widget.setStyleSheet(css)
+        converted = widget.property('labDarkInlineStyle')
+        if css == converted:
+            css = widget.property('labOriginalInlineStyle') or ''
+        if not css and converted is None:
+            continue
+        widget.setProperty('labOriginalInlineStyle', css)
+        styled = css
+        if dark:
+            styled = re.sub(r'(?<![-\w])color\s*:\s*(#[0-9a-fA-F]{6})', foreground_match, styled)
+            styled = re.sub(r'(background(?:-color)?)\s*:\s*(#[0-9a-fA-F]{6})', background_match, styled)
+        widget.setProperty('labDarkInlineStyle', styled if dark else None)
+        if widget.styleSheet() != styled:
+            widget.setStyleSheet(styled)
     # QScrollArea sets autoFillBackground on its content widget. Styling only
     # the QMainWindow leaves that content using the platform's light palette.
     surfaces = []
     if window.centralWidget() is not None:
         surfaces.append(window.centralWidget())
     for area in window.findChildren(QScrollArea):
+        if in_sidebar(area):
+            continue
         surfaces.append(area.viewport())
         if area.widget() is not None:
             surfaces.append(area.widget())
@@ -116,12 +138,18 @@ def apply_space_theme(window):
         if not surface.objectName():
             surface.setObjectName('projectSurface' + str(len(seen)))
         surface_palette = surface.palette()
-        surface_palette.setColor(QPalette.Window, QColor('#07101D'))
-        surface_palette.setColor(QPalette.Base, QColor('#07101D'))
+        surface_palette.setColor(QPalette.Window, QColor(background))
+        surface_palette.setColor(QPalette.Base, QColor(background))
         surface.setPalette(surface_palette)
         surface.setAutoFillBackground(True)
         surface.setAttribute(Qt.WA_StyledBackground, True)
         name = surface.objectName()
         if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
-            selectors.append('QWidget#' + name + ' { background: #07101D; }')
-    window.setStyleSheet(SPACE_STYLE + '\n' + '\n'.join(selectors))
+            selectors.append(f'QWidget#{name} {{ background: {background}; }}')
+    light_dialogs = (
+        'QDialog, QMenuBar, QMenu { background: #F5F8FD; color: #182B49; }'
+        'QMenuBar::item:selected { background: #DCE9F8; color: #182B49; }'
+        'QFileDialog QAbstractItemView { background: white; color: #182B49; }'
+    )
+    style = SPACE_STYLE if dark else MAIN_STYLESHEET + light_dialogs
+    window.setStyleSheet(style + '\n' + '\n'.join(selectors))

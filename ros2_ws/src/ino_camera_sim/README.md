@@ -8,7 +8,7 @@ ROS 2・Gazebo・RTAB-Map（Jazzy/Harmonic または Lyrical/Jetty） を使う�
 1. リポジトリ直下の **camera-settings.bat** を開く。
 2. カメラ配置・撮影方式・草地などを設定し、「起動」を押す。
 3. GazeboとRVizで画像・地図を確認する。
-4. 動かす場合は **camera-teleop.bat** を開く。i=前進、j/l=旋回、k=停止。
+4. このように別起動した Gazebo を動かす場合は **camera-teleop.bat** を開く。i=前進、j/l=旋回、k=停止。Lab から起動した場合は「手動走行・観察」の画面内ボタンを使う。
 5. 設定画面の「停止」を押して終了する。設定画面を閉じる場合も停止処理が走る。
 
 - **start-camera-sim.bat**：現在の設定で連続撮影を直接起動。終了はCtrl+C。

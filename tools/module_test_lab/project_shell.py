@@ -82,7 +82,8 @@ class ProjectDashboard(QWidget):
         root.addWidget(roles)
         groups = (
             ('センサー・解析', (('センサーCSV解析', 'センサー実験・ログ解析'),)),
-            ('実験・記録', (('実験台帳', '実験記録・コード版管理（v16）'), ('結果ダッシュボード', '結果ダッシュボード'))),
+            ('実験・記録', (('実験台帳', '実験記録・コード版管理（v16）'), ('結果ダッシュボード', '結果ダッシュボード'),
+                          ('リアルタイムモニター・SQLite 記録', 'リアルタイムモニター'))),
             ('シミュレーション', (('Gazebo 通し試験', 'Gazebo 通し試験'),
                              ('Gazebo カメラ試験', 'Gazebo カメラ試験'),
                              ('高速数値試験', '高速数値試験'),
@@ -291,7 +292,27 @@ def install_project_shell(window):
     nav.tabs.currentChanged.connect(lambda index: tabs_page.setWidgetResizable(True))
     nav.tabs_page = tabs_page
     nav.stack.addWidget(tabs_page)
-    apply_space_theme(window)
+    from PySide6.QtCore import QSettings
+    from PySide6.QtGui import QActionGroup
+
+    preferences = QSettings("CanSat-INO", "Lab")
+    theme_menu = window.menuBar().addMenu("表示")
+    themes = QActionGroup(window)
+    chosen = preferences.value("theme", "dark", type=str)
+    if chosen not in ("dark", "light"):
+        chosen = "dark"
+
+    def select_theme(key):
+        apply_space_theme(window, dark=key == "dark")
+        preferences.setValue("theme", key)
+
+    for key, label in (("light", "ライト"), ("dark", "ダーク")):
+        action = theme_menu.addAction(label)
+        themes.addAction(action)
+        action.setCheckable(True)
+        action.setChecked(key == chosen)
+        action.triggered.connect(lambda _checked=False, value=key: select_theme(value))
+    apply_space_theme(window, dark=chosen == "dark")
 
     # Keep the existing pages; add project navigation around them.
     from project_sidebar_install import install_project_sidebar

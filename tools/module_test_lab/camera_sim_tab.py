@@ -12,7 +12,7 @@ import signal
 import sys
 import time
 import uuid
-from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,QUrl,Qt
+from PySide6.QtCore import QEvent,QProcess,QProcessEnvironment,QTimer,QUrl,Qt
 from PySide6.QtGui import QDesktopServices,QPainter,QColor
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,
     QPushButton,QDoubleSpinBox,QSpinBox,QComboBox,QGroupBox,QPlainTextEdit,
@@ -161,7 +161,28 @@ class CameraSimTab(QWidget):
         self.compare_button=QPushButton('比較試験を実行');self.compare_button.clicked.connect(self.start_comparison)
         row.addWidget(self.compare_button);comparison_layout.addLayout(row);self.sections.addTab(comparison, '条件比較')
         self.update_case_count()
-        hint=QLabel('手動走行はINO直下のcamera-teleop.batを使用。自動試験の経路・速度は読込設定のtest項目を使います。走行・描画にはWSLgが必要です。')
+        self.manual_lease = None
+        self.manual_direction = None
+        self.jog_timer = QTimer(self)
+        self.jog_timer.setInterval(50)
+        self.jog_timer.timeout.connect(self.refresh_jog)
+        self.manual_buttons = {}
+        self.manual_panel = QWidget(self)
+        jog_layout = QHBoxLayout(self.manual_panel)
+        jog_layout.setContentsMargins(0, 0, 0, 0)
+        jog_layout.addWidget(QLabel("押している間だけ走行"))
+        for direction, label in (("left", "左旋回"), ("forward", "前進"),
+                                 ("reverse", "後退"), ("right", "右旋回")):
+            button = QPushButton(label)
+            button.setAutoRepeat(False)
+            button.installEventFilter(self)
+            button.pressed.connect(lambda value=direction: self.begin_jog(value))
+            button.released.connect(self.end_jog)
+            self.manual_buttons[direction] = button
+            jog_layout.addWidget(button)
+        layout.insertWidget(3, self.manual_panel)
+        self.manual_panel.hide()
+        hint=QLabel('「手動走行・観察」で Lab 内の走行ボタンを使えます。別起動の Gazebo で手動操作する場合は camera-teleop.bat を使います。走行・描画にはWSLgが必要です。')
         hint.setWordWrap(True);setup_layout.addWidget(hint);setup_layout.addStretch()
         self.status=QLabel('初期設定を読み込んでください。');self.status.setWordWrap(True);layout.insertWidget(3, self.status)
         results_page = QWidget()
@@ -327,6 +348,10 @@ class CameraSimTab(QWidget):
             if experiment and self.live_view.isChecked():
                 args.append('--gui')
             if not experiment:args=[str(PACKAGE/'scripts/start.sh'),'config:='+str(config_path),'runtime:='+str(folder),'stereo_max_disparity:='+str(self.max_disparity.value()),*extra]
+            if not experiment:
+                args.extend(('command_topic:=/ino_lab_manual_' + uuid.uuid4().hex, 'manual_control:=true'))
+                self.manual_lease = folder / 'manual-lease.json'
+                self.manual_panel.show()
             proc=QProcess(self);self.process=proc;self.stopping=False
             env=QProcessEnvironment()
             for key,value in ros_environment().items():env.insert(key,value)
@@ -344,6 +369,44 @@ class CameraSimTab(QWidget):
             proc.start('/usr/bin/setsid',['/bin/bash',*args])
         except Exception as e:self.error(e)
 
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.FocusOut, QEvent.Type.Hide, QEvent.Type.WindowDeactivate):
+            self.end_jog()
+        return super().eventFilter(watched, event)
+
+    def begin_jog(self, direction):
+        if self.manual_lease is not None and self.active():
+            self.manual_direction = direction
+            self.refresh_jog()
+            if self.manual_direction is not None:
+                self.jog_timer.start()
+
+    def refresh_jog(self):
+        button = self.manual_buttons.get(self.manual_direction)
+        if (button is None or not button.isDown() or not button.hasFocus()
+                or not button.isVisible() or not button.window().isActiveWindow() or not self.active()):
+            self.end_jog()
+            return
+        self.write_jog(self.manual_direction)
+
+    def write_jog(self, direction):
+        if self.manual_lease is None:
+            return
+        temp = self.manual_lease.with_suffix('.tmp')
+        try:
+            temp.write_text(json.dumps({'at_ns': time.monotonic_ns(), 'direction': direction}), encoding='utf-8')
+            temp.replace(self.manual_lease)
+        except OSError as error:
+            self.jog_timer.stop()
+            self.manual_direction = None
+            self.status.setText(f'手動走行の指令を更新できません。指令は期限切れで停止します。 {error}')
+
+    def end_jog(self):
+        self.jog_timer.stop()
+        if self.manual_direction is not None:
+            self.manual_direction = None
+            self.write_jog(None)
+
     def output(self):
         if self.process is None:return
         text=bytes(self.process.readAllStandardOutput()).decode('utf-8',errors='replace')
@@ -352,6 +415,7 @@ class CameraSimTab(QWidget):
 
     def stop(self):
         if not self.active() or self.stopping:return
+        self.end_jog()
         self.stopping=True;self.status.setText('停止中。地図DBと結果の保存を待っています。');self.stop_button.setEnabled(False)
         self._signal_stop()
 
@@ -367,6 +431,9 @@ class CameraSimTab(QWidget):
         QTimer.singleShot(100,self._signal_stop)
 
     def finished(self,code,status):
+        self.end_jog()
+        self.manual_lease = None
+        self.manual_panel.hide()
         self.output()
         if self.log_file:self.log_file.close();self.log_file=None
         outcome = '中断' if self.stopping else '完了' if code == 0 else f'失敗（終了コード {code}）'

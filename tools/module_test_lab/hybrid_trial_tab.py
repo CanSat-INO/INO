@@ -48,6 +48,13 @@ def owned_artifact(folder, relative):
 class HybridTrialTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.viewer_stopping = False
+        self.viewer = QProcess(self)
+        self.viewer.started.connect(self._stop_replay_if_requested)
+        self.viewer.finished.connect(self.replay_finished)
+        self.viewer.errorOccurred.connect(self.replay_error)
+        self.viewer.readyReadStandardError.connect(self.replay_log)
+        self.viewer.readyReadStandardOutput.connect(self.replay_log)
         self.process = QProcess(self)
         self.process.readyReadStandardOutput.connect(self.read_progress)
         self.process.readyReadStandardError.connect(self.read_log)
@@ -113,6 +120,10 @@ class HybridTrialTab(QWidget):
         open_button = QPushButton("成果物を開く")
         open_button.clicked.connect(self.open_artifact)
         layout.addWidget(open_button)
+        self.replay_button = QPushButton("Gazebo で数値飛行を再生")
+        self.replay_button.setEnabled(False)
+        self.replay_button.clicked.connect(self.replay_air)
+        layout.addWidget(self.replay_button)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         layout.addWidget(self.details, 1)
@@ -192,7 +203,8 @@ class HybridTrialTab(QWidget):
         return widget
 
     def active(self):
-        return self.process.state() != QProcess.ProcessState.NotRunning
+        return any(proc.state() != QProcess.ProcessState.NotRunning
+                   for proc in (self.process, self.viewer))
 
     def options(self):
         controller = self.controller.currentData()
@@ -232,6 +244,7 @@ class HybridTrialTab(QWidget):
         self.log.clear()
         self.details.clear()
         self.start_button.setEnabled(False)
+        self.replay_button.setEnabled(False)
         self.stop_button.setEnabled(True)
         self.started_at = time.monotonic()
         self.telemetry.clear()
@@ -242,11 +255,24 @@ class HybridTrialTab(QWidget):
         self.phase_timer.start()
 
     def stop(self):
+        viewer_state = self.viewer.state()
+        if viewer_state != QProcess.ProcessState.NotRunning:
+            if not self.viewer_stopping:
+                self.viewer_stopping = True
+                self.status.setText("数値飛行の再生を停止中")
+                self.stop_button.setEnabled(False)
+                if viewer_state == QProcess.ProcessState.Running:
+                    self._stop_replay_if_requested()
+            return
         if self.active() and not self.stopping:
             self.stopping = True
             self.status.setText("停止処理中")
             self.stop_button.setEnabled(False)
             self.process.terminate()
+
+    def _stop_replay_if_requested(self):
+        if self.viewer_stopping:
+            self.viewer.terminate()
 
     def read_progress(self):
         self.pending += bytes(self.process.readAllStandardOutput())
@@ -314,6 +340,7 @@ class HybridTrialTab(QWidget):
 
     def show_artifacts(self):
         self.artifacts.clear()
+        self.replay_button.setEnabled(False)
         folder = self.history.currentData()
         if folder is None:
             self.details.clear()
@@ -324,11 +351,49 @@ class HybridTrialTab(QWidget):
             if snapshot.project_id != project_store.active_id():
                 raise ValueError("実行記録が現在のプロジェクトと一致しません。")
             self.artifacts.addItem("実行条件・状態", MANIFEST)
+            if any(artifact.path == "mission-truth.jsonl" for artifact in snapshot.artifacts):
+                self.replay_button.setEnabled(sys.platform == "linux" and not self.active())
             for artifact in snapshot.artifacts:
                 if artifact.path != MANIFEST:
                     self.artifacts.addItem(f"{artifact.kind} · {artifact.path}", artifact.path)
         except (OSError, ValueError) as error:
             self.details.setPlainText(str(error))
+
+    def replay_air(self):
+        if self.active() or self.history.currentData() is None:
+            return
+        folder = self.history.currentData()
+        try:
+            if run_owner(folder.parent) != project_store.active_id():
+                raise ValueError("選択した実行は現在のプロジェクトに属していません。")
+            path = owned_artifact(folder, "mission-truth.jsonl")
+        except (OSError, ValueError, KeyError) as error:
+            self.status.setText(str(error))
+            return
+        self.log.clear()
+        self.status.setText("数値飛行を別の Gazebo ワールドで再生中")
+        self.start_button.setEnabled(False)
+        self.replay_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        self.viewer_stopping = False
+        self.viewer.start("/bin/bash", [str(ROOT / "tools/hybrid_trials/replay_air.sh"), str(path)])
+
+    def replay_log(self):
+        for output in (self.viewer.readAllStandardOutput(), self.viewer.readAllStandardError()):
+            if output:
+                self.log.appendPlainText(bytes(output).decode("utf-8", errors="replace").rstrip())
+
+    def replay_finished(self, code, _status):
+        self.viewer_stopping = False
+        self.replay_log()
+        self.status.setText("数値飛行の再生を終了しました。" if code == 0 else "数値飛行の再生に失敗しました。ログを確認してください。")
+        self.start_button.setEnabled(True)
+        self.stop_button.setEnabled(False)
+        self.show_artifacts()
+
+    def replay_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.replay_finished(-1, None)
 
     def artifact_file(self):
         folder = self.history.currentData()
