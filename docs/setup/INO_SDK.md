@@ -39,9 +39,9 @@ Ctrl+Cで指令を止め、`ros2 topic echo /virtual/internal_drive` でゼロ�
 
 | 担当 | 入口 | 担当する実装 |
 |---|---|---|
-| Main | `cansat/development/include/MainScaffold.h` の `update` | ENUへの変換、BASICのFSM、ゴール判定、v/ω、センサー異常・復旧。 |
-| Drive | `cansat/development/include/DriveScaffold.h` の `update` | 差動運動学、エンコーダー、飽和・加減速、異常停止、任意のPI/PID。仮想速度出力には `simulated_twist` を使う。 |
-| Camera | `cansat/development/include/CameraScaffold.h` の `update` | ID別状態、左右画像保持、保存ACK、再送、FIFO。長時間I/Oを制御ループに置かない。 |
+| Main | `cansat/development/src/MainScaffold.cpp` の `update` | ENUへの変換、BASICのFSM、ゴール判定、v/ω、センサー異常・復旧。 |
+| Drive | `cansat/development/src/DriveScaffold.cpp` の `update` | 差動運動学、エンコーダー、飽和・加減速、異常停止、任意のPI/PID。仮想速度出力には `simulated_twist` を使う。 |
+| Camera | `cansat/development/src/CameraScaffold.cpp` の `update` | ID別状態、左右画像保持、保存ACK、再送、FIFO。長時間I/Oを制御ループに置かない。 |
 | Vision | [Virtual Bench](VIRTUAL_BENCH.md) | 既存の左右画像/CameraInfo、IMU、TF、Clockと仮想同期ペアを利用。別ドメインでセンサーのみ再生。校正、視差、点群、SLAMは担当。 |
 | 地上局 | [読取専用の仮想イベント接続](RELEASE_CHECKLIST.md#地上局) | `/bench/events` と結果JSONLの監視。既存シリアル通信と仮想ファイルは別経路。 |
 
@@ -116,3 +116,5 @@ ros2 topic pub --once /bench/scenario std_msgs/msg/String '{"data": "{\"kind\":\
 12月11日までに担当コードの基本動作、12月15日までに結合、12月18日までに異常試験・予備動画とリハーサル。12月19日のBASIC走行と局所点群はそれぞれ独立したデモでもよい。共通型を変更するときは版・互換性・試験をPRに記録する。
 
 [SDK v1.0の互換性・試験証跡・配布判定](INO_SDK_VERIFICATION.md)
+
+担当者向けの.cpp編集、入力の扱い、練習問題は[開発ガイド](../development/README.md)を参照。ヘッダーに宣言、対応する.cppに実装を置く。

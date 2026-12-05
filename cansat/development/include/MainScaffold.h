@@ -23,32 +23,29 @@ struct MainOutputs {
 
 class MainScaffold {
 public:
-    MainOutputs update(const MainInputs&, float) {
-        // TODO: Implement BASIC navigation, FSM, goal detection and recovery.
-        return {};
-    }
+    MainOutputs update(const MainInputs& inputs, float dt);
 
-    ScaffoldResult sampleSensors() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult calibrate() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult assessSensorQuality() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult estimatePose() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult evaluateRelease() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult evaluateLanding() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageSeparation() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageDeployment() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult stepMission() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult selectMissionMode() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult navigate() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult computeGoalBearing() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult assessStuck() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult recoverMotion() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult handleCan() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult handleTwelite() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageCommand() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult manageCapture() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult reconcileTime() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult restoreState() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult saveState() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult logSensors() { return ScaffoldResult::NotImplemented; }
-    ScaffoldResult assessHealth() { return ScaffoldResult::NotImplemented; }
+    ScaffoldResult sampleSensors();
+    ScaffoldResult calibrate();
+    ScaffoldResult assessSensorQuality();
+    ScaffoldResult estimatePose();
+    ScaffoldResult evaluateRelease();
+    ScaffoldResult evaluateLanding();
+    ScaffoldResult manageSeparation();
+    ScaffoldResult manageDeployment();
+    ScaffoldResult stepMission();
+    ScaffoldResult selectMissionMode();
+    ScaffoldResult navigate();
+    ScaffoldResult computeGoalBearing();
+    ScaffoldResult assessStuck();
+    ScaffoldResult recoverMotion();
+    ScaffoldResult handleCan();
+    ScaffoldResult handleTwelite();
+    ScaffoldResult manageCommand();
+    ScaffoldResult manageCapture();
+    ScaffoldResult reconcileTime();
+    ScaffoldResult restoreState();
+    ScaffoldResult saveState();
+    ScaffoldResult logSensors();
+    ScaffoldResult assessHealth();
 };

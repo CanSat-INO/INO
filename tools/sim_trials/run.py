@@ -238,10 +238,14 @@ def controller_build(controller, folder, process=None, build_log=None):
         raise ValueError("Controller must be sdk, test-double, reference-mission, example, or a trusted C++ header")
     binary = folder / "controller"
     flags = [f"-DINO_TRIAL_CONTROLLER_HEADER={json.dumps(str(path), ensure_ascii=False)}"]
+    sdk_source = ROOT / "cansat/development/src/MainScaffold.cpp"
+    sources = [sdk_source] if controller == "sdk" or path == (ROOT / "cansat/development/include/MainScaffold.h").resolve() else []
     command = ["g++", "-std=c++17", "-O2", *flags,
                "-I", str(ROOT / "cansat/development/include"),
                "-I", str(ROOT / "interfaces/include"),
-               str(HERE / "controllers/entry.cpp"), "-o", str(binary)]
+               str(HERE / "controllers/entry.cpp"),
+               *[str(source) for source in sources],
+               "-o", str(binary)]
     process = process or RunProcess()
     logfile = build_log.open("w", encoding="utf-8") if build_log else nullcontext(None)
     with logfile as log:
@@ -252,6 +256,7 @@ def controller_build(controller, folder, process=None, build_log=None):
             log.flush()
         process.run(command, stdout=log, stderr=subprocess.STDOUT if log else None, timeout=60)
     return binary, {"kind": kind, "header": str(path), "header_sha256": hash_file(path),
+                    "sources": [{"path": str(source), "sha256": hash_file(source)} for source in sources],
                     "binary_sha256": hash_file(binary), "worker_protocol": 2,
                     "build_commit": git_value("rev-parse", "HEAD"),
                     "build_dirty": bool(git_value("status", "--porcelain", "--untracked-files=no")),
