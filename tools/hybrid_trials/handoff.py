@@ -104,8 +104,15 @@ def goal_reached(position, speed, angular, observed_ns, now_ns, goal, tolerance)
 @dataclass(frozen=True)
 class FinishConfirmation:
     """Require a stopped observation after the accepted Main finish command."""
-    requested_sim_ns: int
+    observation_cutoff_ns: int
     deadline_wall_ns: int
+
+    @classmethod
+    def at_request(cls, sim_ns, observation, wall_ns):
+        # Odometry and clock arrive independently. A previously received
+        # observation can be ahead of the clock at the point we latch stop.
+        cutoff = max(sim_ns, observation[0]) if observation is not None else sim_ns
+        return cls(cutoff, wall_ns + 3_000_000_000)
 
     def check(self, position, observation, sim_ns, wall_ns, goal, tolerance):
         if wall_ns >= self.deadline_wall_ns:
@@ -113,7 +120,7 @@ class FinishConfirmation:
         if observation is None:
             return 'waiting'
         observed_ns, linear, angular = observation
-        if observed_ns <= self.requested_sim_ns:
+        if observed_ns <= self.observation_cutoff_ns:
             return 'waiting'
         if goal_reached(position, linear, angular, observed_ns, sim_ns, goal, tolerance):
             return 'confirmed'

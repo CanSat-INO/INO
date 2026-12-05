@@ -215,8 +215,10 @@ class HybridBench(Bench):
                 self.stop_motion()
                 if not self.handoff.motion_ready or not self.admitted:
                     raise ValueError("Main reported finish before an admitted ground drive")
-                self.finish_confirmation = FinishConfirmation(self.stamp_ns, time.monotonic_ns() + 3_000_000_000)
-                self.send("station", "goal_confirmation_pending", stamp_ns=self.stamp_ns)
+                self.finish_confirmation = FinishConfirmation.at_request(
+                    self.stamp_ns, self.last_ground_observation, time.monotonic_ns())
+                self.send("station", "goal_confirmation_pending", stamp_ns=self.stamp_ns,
+                          observation_cutoff_ns=self.finish_confirmation.observation_cutoff_ns)
                 return
             super().receive(role, msg)
         except (ValueError, TypeError, KeyError) as error:
