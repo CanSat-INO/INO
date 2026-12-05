@@ -1,6 +1,6 @@
 """Bridge bench v1 JSON to a persistent native worker on the same Linux host."""
 import argparse
-from collections import deque
+from collections import Counter, deque
 import json
 import math
 import os
@@ -92,6 +92,8 @@ class Bridge:
         self.hold = False
         self.new_bench = False
         self.pending = None
+        self.diagnostics = args.diagnostics.open('w', buffering=1) if getattr(args, 'diagnostics', None) else None
+        self.invalidations = Counter()
         self.publisher = None
         self.boot = None
         self.retired_boots = set()
@@ -103,15 +105,24 @@ class Bridge:
         node.create_subscription(ClockMessage, '/clock', self.clock, qos_profile_sensor_data)
         node.create_timer(0.05, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
-    def clock(self, message):
+    def record(self, event, **fields):
+        if self.diagnostics is not None:
+            self.diagnostics.write(json.dumps(dict(event=event, wall_ns=time.monotonic_ns(), **fields)) + '\n')
+
+    def clock(self, message, info):
         stamp = message.clock.sec * 10**9 + message.clock.nanosec
+        self.record("clock", sim_ns=stamp, source_ns=info.get("source_timestamp"),
+                    middleware_receive_ns=info.get("received_timestamp"))
         if self.stamp is not None and stamp < self.stamp:
-            self.invalidate()
+            self.invalidate(reason="clock_reversed")
         if self.stamp != stamp:
             self.progress = time.monotonic_ns()
         self.stamp = stamp
 
-    def invalidate(self, preserve_controller=False):
+    def invalidate(self, preserve_controller=False, reason='invalid_input_or_session'):
+        if self.diagnostics is not None:
+            self.invalidations[reason] += 1
+            self.record('invalidated', reason=reason, count=self.invalidations[reason])
         self.accept_after = time.monotonic_ns()
         self.latest = None
         self.settings = None
@@ -122,19 +133,31 @@ class Bridge:
             self.reset = True
             self.hold = False
 
+    def publisher_id(self, info):
+        source = info.get('publisher_gid')
+        if source is not None:
+            return bytes(source['data'] if isinstance(source, dict) else source)
+        # Jazzy omits publisher_gid from MessageInfo. Keep the single-publisher
+        # requirement and use the graph endpoint identity for epoch changes.
+        endpoints = self.node.get_publishers_info_by_topic(self.topic)
+        if len(endpoints) == 1 and any(endpoints[0].endpoint_gid):
+            return bytes(endpoints[0].endpoint_gid)
+        return None
+
     def receive(self, message: String, info):
         now = time.monotonic_ns()
-        if self.node.count_publishers(self.topic) != 1 or not self.clock_running(now):
-            self.invalidate(preserve_controller=True)
+        self.record('bench_receive')
+        publishers = self.node.count_publishers(self.topic)
+        if publishers != 1 or not self.clock_running(now):
+            reason = 'publisher_count' if publishers != 1 else 'clock_stale'
+            self.invalidate(preserve_controller=True, reason=reason)
             return
-        source = info.get('publisher_gid')
-        if source is None:
-            self.invalidate()
+        publisher = self.publisher_id(info)
+        if publisher is None:
+            self.invalidate(reason='publisher_identity_unavailable')
             return
-        # Lyrical includes the middleware identifier alongside GID bytes.
-        publisher = bytes(source['data'] if isinstance(source, dict) else source)
         if self.publisher is not None and publisher != self.publisher:
-            self.invalidate()
+            self.invalidate(reason='publisher_identity_changed')
         self.publisher = publisher
         try:
             data = json.loads(message.data)
@@ -148,7 +171,9 @@ class Bridge:
             if not boot or boot in self.retired_boots or not 0 <= started <= sent <= now:
                 return
             if sent < self.accept_after:
+                self.record('bench_rejected', reason='before_valid_epoch', sent_ns=sent)
                 return
+            self.record('bench_accepted', sent_ns=sent, age_ns=now - sent)
             if self.boot is not None and boot != self.boot:
                 self.retired_boots.add(self.boot)
                 self.invalidate()
@@ -254,7 +279,8 @@ class Bridge:
                     f'Main input held: {publishers} publisher(s) on {self.topic}, clock update age {age}'
                 )
                 self.report_after = now + 5_000_000_000
-            self.invalidate(preserve_controller=True)
+            reason = "publisher_count" if publishers != 1 else "clock_stale"
+            self.invalidate(preserve_controller=True, reason=reason)
         if self.pending is not None:
             sent, event = self.pending
             try:
@@ -266,6 +292,7 @@ class Bridge:
             if not line or line.count(b'\n') != 1 or not line.endswith(b'\n'):
                 raise RuntimeError('native worker returned an incomplete response')
             self.pending = None
+            self.record('worker_reply', request=event.partition(' ')[0], round_trip_ns=now - sent)
             if not self.reset and not self.hold and sent >= self.accept_after and now - sent < 250_000_000:
                 self.publish_reply(line, event)
         if self.reset:
@@ -332,6 +359,8 @@ class Bridge:
             payload = {'detail': ' '.join(values)}
         else:
             raise RuntimeError('native worker returned an unknown action')
+        if mission_status:
+            self.record('main_output', state=mission_status['state'], action=kind)
         self.output.publish(String(data=json.dumps({'kind': kind, **payload,
             **({'mission_status': mission_status} if mission_status else {})}, allow_nan=False)))
 
@@ -344,6 +373,8 @@ class Bridge:
             self.process.wait()
         self.process.stdin.close()
         self.process.stdout.close()
+        if self.diagnostics is not None:
+            self.diagnostics.close()
 
 
 def main():
@@ -351,6 +382,7 @@ def main():
     parser.add_argument('role', choices=('main', 'drive', 'camera'))
     parser.add_argument('binary', type=Path)
     parser.add_argument('mode', choices=('template', 'example', 'combined-example', 'hybrid'))
+    parser.add_argument('--diagnostics', type=Path)
     args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node(f'ino_sdk_{args.role}')

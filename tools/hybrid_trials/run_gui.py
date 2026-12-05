@@ -73,7 +73,8 @@ def main():
                 os.killpg(child.pid, signal.SIGTERM); child.wait(timeout=10)
     a.out.mkdir(parents=True, exist_ok=True)
     paths = [('result', 'result.json'), ('events', 'module-events.jsonl'), ('truth', 'mission-truth.jsonl'),
-             ('settings', 'spec.json'), ('build-log', 'build.log'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log')]
+             ('settings', 'spec.json'), ('timing-summary', 'timing-summary.json'), ('resident-timing', 'resident-timing.jsonl'),
+             ('bench-clock', 'bench-clock.csv'), ('process-cpu', 'process-cpu.csv'), ('build-log', 'build.log'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log')]
     for side in ('left.png', 'right.png'):
         paths.extend([('image', str(path.relative_to(a.out))) for path in sorted((a.out / 'ground').glob('*/' + side))])
     artifacts = tuple(Artifact(kind, path) for kind, path in paths if (a.out / path).is_file())

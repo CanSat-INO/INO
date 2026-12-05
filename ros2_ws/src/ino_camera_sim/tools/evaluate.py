@@ -21,7 +21,7 @@ from rtabmap_msgs.msg import RGBDImage, MapData
 from cv_bridge import CvBridge
 import cv2
 from design_config import load
-from stop_go import StopGo
+from stop_go import StopGo, pair_motion, speeds, stationary
 from geometry_msgs.msg import Twist
 
 def stamp(m):
@@ -84,6 +84,7 @@ def main():
             delays.append(n.get_clock().now().nanoseconds/1e9-stamp(m))
     motion = {'stamp': None, 'linear': float('inf'), 'angular': float('inf')}
     truth_history = deque(maxlen=20)
+    measured_speeds = []
     truth_received = 0
     failure_diagnostics = None
     def truth_odom(message):
@@ -91,9 +92,9 @@ def main():
         truth_received += 1
         truth_history.append({'monotonic_s': time.monotonic(), 'stamp_s': stamp(message), 'sim_time_s': n.get_clock().now().nanoseconds / 1e9})
         truth.append(pose(message))
-        linear, angular = message.twist.twist.linear, message.twist.twist.angular
-        motion.update(stamp=stamp(message), linear=math.sqrt(linear.x**2+linear.y**2+linear.z**2),
-                      angular=math.sqrt(angular.x**2+angular.y**2+angular.z**2))
+        linear, angular = speeds(message.twist.twist)
+        motion.update(stamp=stamp(message), linear=linear, angular=angular)
+        measured_speeds.append((motion['stamp'], linear, angular))
     subs=[n.create_subscription(Odometry,'/ground_truth/odom',truth_odom,qos_profile_sensor_data),n.create_subscription(Odometry,'/odom',odom,qos_profile_sensor_data),n.create_subscription(PointCloud2,'/cloud_map',mapped,qos_profile_sensor_data),n.create_subscription(RGBDImage,'/capture/rgbd_image',paired,10),n.create_subscription(MapData,'/mapData',lambda m:link_types.update(link.type for link in m.graph.links),10)]
     for side in images:
         subs.append(n.create_subscription(Image,f'/capture/{side}/image',lambda m,s=side:images[s].append(stamp(m)),10))
@@ -205,11 +206,27 @@ def main():
         skews=[abs(r-l) for l,r in pairs]
         stats['median_stereo_skew_s']=float(np.median(skews))
         stats['max_stereo_skew_s']=max(skews)
-    if start is not None:
-        command_times=np.array([command[0] for command in sequencer.commands])
-        stats['captures_during_motion']=sum(
-            any(abs(x)>1e-6 for x in sequencer.commands[max(0,int(np.searchsorted(command_times,pair[0],side='right'))-1)][1:])
-            for pair in pairs if len(command_times) and pair[0]>=command_times[0])
+    samples = sorted(measured_speeds)
+    captures_during_motion = unverified_captures = 0
+    with (dest / 'capture-motion.csv').open('w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(('left_s', 'right_s', 'first_odometry_s', 'last_odometry_s',
+                         'max_linear_mps', 'max_angular_radps', 'verdict'))
+        for left, right in pairs:
+            evidence = pair_motion(samples, left, right)
+            if evidence is None:
+                verdict = 'unverified'
+                unverified_captures += 1
+            elif stationary(*evidence[2:]):
+                verdict = 'stationary'
+            else:
+                verdict = 'moving'
+                captures_during_motion += 1
+            writer.writerow((left, right, *(evidence or (None,) * 4), verdict))
+    stats['captures_during_motion'] = captures_during_motion
+    stats['unverified_captures'] = unverified_captures
+    stats['capture_motion_passed'] = (None if args.mode == 'continuous' else
+                                      bool(pairs) and captures_during_motion == unverified_captures == 0)
     stats['stop_failure']=sequencer.failed
     if failure_diagnostics is not None:
         (dest/'stop_failure_diagnostics.json').write_text(json.dumps(failure_diagnostics, indent=2, allow_nan=False))
@@ -235,7 +252,7 @@ def main():
         w=csv.writer(f);w.writerow(['time','est_x','est_y','est_z','est_yaw','truth_x','truth_y','truth_z','truth_yaw']);w.writerows(rows)
     (dest/'result.json').write_text(json.dumps(stats,indent=2))
     print(json.dumps(stats,indent=2))
-    if not completed or not rows or not stats['cloud_points']:
+    if not completed or not rows or not stats['cloud_points'] or stats['capture_motion_passed'] is False:
         raise SystemExit(1)
 
 if __name__=='__main__':

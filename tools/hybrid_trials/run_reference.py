@@ -4,12 +4,71 @@ import json
 import os
 from pathlib import Path
 import signal
+import csv
 import subprocess
 import sys
 import time
+from collections import Counter
+from statistics import median
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def write_timing_summary(out, gui):
+    def read_jsonl(name):
+        path = out / name
+        if not path.is_file():
+            return []
+        with path.open() as stream:
+            return [json.loads(line) for line in stream if line.endswith('\n')]
+
+    def intervals(values):
+        return [(b - a) / 1e6 for a, b in zip(values, values[1:])]
+
+    def summary(values):
+        return {'samples': len(values), 'median_ms': median(values) if values else None,
+                'max_ms': max(values) if values else None}
+
+    events = read_jsonl('module-events.jsonl')
+    resident = read_jsonl('resident-timing.jsonl')
+    truth = read_jsonl('mission-truth.jsonl')
+    clock_rows = [row for row in resident if row['event'] == 'clock']
+    clock_ratio = None
+    if len(clock_rows) >= 2:
+        first, last = clock_rows[0], clock_rows[-1]
+        duration = last['wall_ns'] - first['wall_ns']
+        if duration > 0:
+            clock_ratio = (last['sim_ns'] - first['sim_ns']) / duration
+    last_truth = truth[-1] if truth else {}
+    bench_clock_path = out / 'bench-clock.csv'
+    bench_clock = []
+    if bench_clock_path.is_file():
+        with bench_clock_path.open() as stream:
+            bench_clock = [int(row['wall_monotonic_ns']) for row in csv.DictReader(stream)]
+    last_main_state = next((row.get('state') for row in reversed(events) if row.get('kind') == 'main_state'), None)
+    last_main_output = next((row for row in reversed(resident) if row['event'] == 'main_output'), {})
+    report = {
+        'gui': gui,
+        'ros': {key: os.environ.get(key) for key in ('ROS_DISTRO', 'ROS_DOMAIN_ID', 'RMW_IMPLEMENTATION', 'GZ_PARTITION')},
+        'sim_to_wall_ratio_observed': clock_ratio,
+        'bench_clock_receive_interval': summary(intervals(bench_clock)),
+        'clock_source_interval': summary(intervals([row['source_ns'] for row in clock_rows if row.get('source_ns')])),
+        'clock_sim_stamp_interval': summary(intervals([row['sim_ns'] for row in clock_rows])),
+        'resident_clock_receive_interval': summary(intervals([row['wall_ns'] for row in clock_rows])),
+        'bench_send_interval': summary(intervals([row['bench_sent_ns'] for row in events if row['kind'] == 'sensors'])),
+        'resident_bench_receive_interval': summary(intervals([row['wall_ns'] for row in resident if row['event'] == 'bench_receive'])),
+        'resident_bench_accepted': sum(row['event'] == 'bench_accepted' for row in resident),
+        'worker_response_including_poll': summary([row['round_trip_ns'] / 1e6 for row in resident
+                                                   if row['event'] == 'worker_reply' and row['request'] == 'sensors']),
+        'invalidations': Counter(row['reason'] for row in resident if row['event'] in ('invalidated', 'bench_rejected')),
+        'last_main_state_at_resident': last_main_output.get('state'),
+        'last_main_state_at_bench': last_main_state,
+        'last_handoff': last_truth.get('handoff'),
+        'last_motion_ready': last_truth.get('motion_ready'),
+        'drive_admitted': last_truth.get('drive_admitted'),
+    }
+    (out / 'timing-summary.json').write_text(json.dumps(report, indent=2) + '\n')
 
 
 def main():
@@ -60,10 +119,14 @@ def main():
         ('bench', [sys.executable, str(ROOT / 'tools/hybrid_trials/node.py'), str(out / 'spec.json'),
                    str(out), str(robot['track_separation_m']), str(robot['track_height_m']/2)]),
         ('resident', [sys.executable, str(ROOT / 'examples/module_adapters/resident.py'),
-                      'main', str(binary), 'hybrid']),
+                      'main', str(binary), 'hybrid', '--diagnostics', str(out / 'resident-timing.jsonl')]),
     ]
     processes, logs = [], []
     terminal = None
+    cpu_stream = (out / 'process-cpu.csv').open('w', newline='')
+    cpu = csv.writer(cpu_stream)
+    cpu.writerow(('wall_monotonic_ns', 'pid', 'pgid', 'lifetime_cpu_percent', 'command'))
+    next_sample = 0.
     def request_stop(_signum, _frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, request_stop)
@@ -76,6 +139,17 @@ def main():
         cursor = 0
         main_seen = False
         while time.monotonic() < end:
+            if time.monotonic() >= next_sample:
+                now_ns = time.monotonic_ns()
+                groups = {proc.pid for _, proc in processes}
+                snapshot = subprocess.run(['ps', '-eo', 'pid=,pgid=,pcpu=,comm='],
+                                          capture_output=True, text=True, check=False)
+                for row in snapshot.stdout.splitlines():
+                    pid, pgid, percent, command = row.split(maxsplit=3)
+                    if int(pgid) in groups:
+                        cpu.writerow((now_ns, pid, pgid, percent, command))
+                cpu_stream.flush()
+                next_sample = time.monotonic() + 2.
             events = out / 'module-events.jsonl'
             if events.exists():
                 with events.open() as f:
@@ -118,6 +192,7 @@ def main():
                     except ProcessLookupError: pass
                     proc.wait()
         for log in logs: log.close()
+        cpu_stream.close()
     if terminal is None:
         blocked = ('mission did not finish' if (out / 'mission-truth.jsonl').stat().st_size
                    else 'waiting for Gazebo clock and Main readiness') if (out / 'mission-truth.jsonl').exists() else 'waiting for bench startup'
@@ -125,6 +200,7 @@ def main():
             blocked += '; no Main state received'
         terminal = {'status': 'failed', 'reason': f'wall timeout: {blocked}; see bench.log, gazebo.log and resident.log'}
     (out / 'result.json').write_text(json.dumps(terminal, indent=2) + '\n')
+    write_timing_summary(out, a.gui)
     print(json.dumps(terminal), flush=True)
     return 0 if terminal.get('status') == 'completed' else 1
 

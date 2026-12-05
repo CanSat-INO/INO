@@ -49,7 +49,11 @@ def launch_nodes(context):
         nodes.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(str(Path(get_package_share_directory('ros_gz_sim'))/'launch/gz_sim.launch.py')),launch_arguments={'gz_args':f'-r {world}','on_exit_shutdown':'true'}.items()))
     else:nodes.append(ExecuteProcess(cmd=['gz','sim','-s','-r',str(world)],output='screen',on_exit=[EmitEvent(event=Shutdown(reason='Gazebo exited'))]))
     for script in ('rectify.py','capture_gate.py'):
-        nodes.append(ExecuteProcess(cmd=['python3',str(ROOT/'tools'/script),'--config',str(out/'effective.yaml'),'--ros-args','-p','use_sim_time:=true'],output='screen'))
+        args = ['python3', str(ROOT/'tools'/script), '--config', str(out/'effective.yaml'),
+                '--ros-args', '-p', 'use_sim_time:=true']
+        if script == 'capture_gate.py':
+            args.extend(('-r', '/cmd_vel:=' + get('command_topic')))
+        nodes.append(ExecuteProcess(cmd=args, output='screen'))
     for side,index in [('left',1),('right',2)]:
         pos=geometry['positions'][side]
         rect_rot=geometry['raw_rotations'][side]@geometry[f'R{index}'].T

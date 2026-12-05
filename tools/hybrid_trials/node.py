@@ -36,6 +36,7 @@ class HybridBench(Bench):
         self.start_phase = spec["start_phase"]
         self.started_clock = None
         self.last_step_ns = None
+        self.clock_log = None
         self.next_truth_ns = 0
         self.last_state = None
         self.controller_identity = None
@@ -60,6 +61,8 @@ class HybridBench(Bench):
         previous = self.stamp_ns
         super().clock_update(msg)
         now = self.stamp_ns
+        if self.clock_log is not None:
+            self.clock_log.write(f'{time.monotonic_ns()},{now}\n')
         if self.started_clock is not None and now < previous:
             self.fail("Gazebo clock reset")
             self.handoff.invalidate()
@@ -104,7 +107,9 @@ class HybridBench(Bench):
             row = {"phase": phase, "stamp_ns": now, "mission_elapsed_s": elapsed,
                    "position_enu_m": position, "mechanism": self.handoff.mechanism,
                    "main_state": self.last_state, "capture_id": self.last_capture_id,
-                   "camera_state": self.camera_status["state"]}
+                   "camera_state": self.camera_status["state"],
+                   "handoff": self.handoff.state, "motion_ready": self.handoff.motion_ready,
+                   "drive_admitted": self.admitted}
             if position is not None:
                 row["goal_distance_m"] = math.dist(position[:2], self.field.goal_enu_m[:2])
             if phase == "ground" and self.last_ground_observation is not None:
@@ -290,7 +295,10 @@ def main():
     with (args.out / "module-events.jsonl").open("x", buffering=1) as log, (args.out / "mission-truth.jsonl").open("x", buffering=1) as truth:
         node = HybridBench(spec, field, log, truth, args.track_width, args.radius)
         try:
-            rclpy.spin(node)
+            with (args.out / "bench-clock.csv").open("x", buffering=1) as clock:
+                clock.write("wall_monotonic_ns,simulation_ns\n")
+                node.clock_log = clock
+                rclpy.spin(node)
         except (KeyboardInterrupt, ExternalShutdownException):
             pass
         finally:
