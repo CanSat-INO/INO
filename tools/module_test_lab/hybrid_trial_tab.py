@@ -48,7 +48,9 @@ def owned_artifact(folder, relative):
 class HybridTrialTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.viewer_stopping = False
         self.viewer = QProcess(self)
+        self.viewer.started.connect(self._stop_replay_if_requested)
         self.viewer.finished.connect(self.replay_finished)
         self.viewer.errorOccurred.connect(self.replay_error)
         self.viewer.readyReadStandardError.connect(self.replay_log)
@@ -253,15 +255,24 @@ class HybridTrialTab(QWidget):
         self.phase_timer.start()
 
     def stop(self):
-        if self.viewer.state() != QProcess.ProcessState.NotRunning:
-            self.viewer.terminate()
-            self.stop_button.setEnabled(False)
+        viewer_state = self.viewer.state()
+        if viewer_state != QProcess.ProcessState.NotRunning:
+            if not self.viewer_stopping:
+                self.viewer_stopping = True
+                self.status.setText("数値飛行の再生を停止中")
+                self.stop_button.setEnabled(False)
+                if viewer_state == QProcess.ProcessState.Running:
+                    self._stop_replay_if_requested()
             return
         if self.active() and not self.stopping:
             self.stopping = True
             self.status.setText("停止処理中")
             self.stop_button.setEnabled(False)
             self.process.terminate()
+
+    def _stop_replay_if_requested(self):
+        if self.viewer_stopping:
+            self.viewer.terminate()
 
     def read_progress(self):
         self.pending += bytes(self.process.readAllStandardOutput())
@@ -364,6 +375,7 @@ class HybridTrialTab(QWidget):
         self.start_button.setEnabled(False)
         self.replay_button.setEnabled(False)
         self.stop_button.setEnabled(True)
+        self.viewer_stopping = False
         self.viewer.start("/bin/bash", [str(ROOT / "tools/hybrid_trials/replay_air.sh"), str(path)])
 
     def replay_log(self):
@@ -372,6 +384,7 @@ class HybridTrialTab(QWidget):
                 self.log.appendPlainText(bytes(output).decode("utf-8", errors="replace").rstrip())
 
     def replay_finished(self, code, _status):
+        self.viewer_stopping = False
         self.replay_log()
         self.status.setText("数値飛行の再生を終了しました。" if code == 0 else "数値飛行の再生に失敗しました。ログを確認してください。")
         self.start_button.setEnabled(True)

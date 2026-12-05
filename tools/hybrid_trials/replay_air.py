@@ -43,17 +43,26 @@ def pose_message(frame, pose_type):
 
 
 def stop_gazebo(child):
+    # Gazebo can leave a server or GUI in the group after its launcher exits.
     for sig, timeout in ((signal.SIGINT, 6), (signal.SIGTERM, 3), (signal.SIGKILL, 1)):
-        if child.poll() is not None:
-            return
-        os.killpg(child.pid, sig)
         try:
-            child.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            continue
+            os.killpg(child.pid, sig)
+        except ProcessLookupError:
+            child.wait()
+            return
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            child.poll()  # Reap the launcher even if a descendant is still running.
+            try:
+                os.killpg(child.pid, 0)
+            except ProcessLookupError:
+                child.wait()
+                return
+            time.sleep(.05)
+    raise RuntimeError("Gazebo replay process group did not exit")
 
 
-def replay(path):
+def replay(path, stop_requested):
     frames = flight_frames(path)
     # Set before constructing any Gazebo transport object or starting Gazebo.
     os.environ["GZ_PARTITION"] = "ino_air_replay_" + uuid4().hex
@@ -71,23 +80,31 @@ def replay(path):
         try:
             elapsed = time.monotonic() + 45
             initial = pose_message(frames[0], Pose)
-            while child.poll() is None and time.monotonic() < elapsed:
+            while not stop_requested() and child.poll() is None and time.monotonic() < elapsed:
                 ok, response = node.request(service, initial, Pose, Boolean, 500)
                 if ok and response.data:
                     break
             else:
+                if stop_requested():
+                    return
                 raise RuntimeError("Gazebo replay world did not become ready")
             start = time.monotonic()
             print("Gazebo numerical flight replay started (visual only)", flush=True)
             for frame in frames:
-                if child.poll() is not None:
+                due = start + frame[0] - frames[0][0]
+                while not stop_requested() and child.poll() is None:
+                    delay = due - time.monotonic()
+                    if delay <= 0:
+                        break
+                    time.sleep(min(delay, .1))
+                if stop_requested() or child.poll() is not None:
                     return
-                time.sleep(max(0, start + frame[0] - frames[0][0] - time.monotonic()))
                 ok, response = node.request(service, pose_message(frame, Pose), Pose, Boolean, 500)
                 if not ok or not response.data:
                     raise RuntimeError("Gazebo replay pose update failed")
             print(f"Gazebo numerical flight replay complete: {len(frames)} samples", flush=True)
-            child.wait()
+            while not stop_requested() and child.poll() is None:
+                time.sleep(.1)
         finally:
             stop_gazebo(child)
 
@@ -97,14 +114,18 @@ def main():
     parser.add_argument("trace", type=Path)
     args = parser.parse_args()
 
-    def interrupt(*_):
-        raise KeyboardInterrupt
+    stopping = False
 
-    signal.signal(signal.SIGTERM, interrupt)
+    def request_stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    # Signals request a stop. In particular, they cannot unwind the finally
+    # block that owns Gazebo's process group.
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
     try:
-        replay(args.trace)
-    except KeyboardInterrupt:
-        return
+        replay(args.trace, lambda: stopping)
     except (ImportError, OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

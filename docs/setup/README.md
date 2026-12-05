@@ -89,7 +89,7 @@ Ubuntuから直接起動する場合：
 bash tools/module_test_lab/launch_ino.sh
 ```
 
-カメラだけの設定画面はcamera-settings.bat、手動操作はcamera-teleop.bat。
+Lab では「手動走行・観察」を起動し、画面の走行ボタンを押している間だけ操作します。別起動する場合は camera-settings.bat で設定し、camera-teleop.bat で操縦します。
 ソース用ランチャーには通常colcon buildは不要。GUI環境・ログはcloneに含めず、既定の比較設定はソースに含む。
 実行ごとの設定コピー・生成物は各自の実験データとして扱う。担当コードと参考コードを区別し、未確定の実機仕様は決め打ちしない。
 

@@ -28,7 +28,7 @@ Windowsでは **start-module-test-lab.bat**、Ubuntuでは `bash tools/module_te
 | Gazebo カメラ試験 | ステレオ配置・撮影方式・RTAB-Map・条件比較 |
 | 自律走行・降下・SIL | 停止撮影の自律走行、風と段階的開傘、PC用C++接続 |
 | camera-settings.bat | カメラ用の独立した設定・起動画面 |
-| camera-teleop.bat | カメラ試験の手動走行（i:前進、j/l:旋回、k:停止） |
+| camera-teleop.bat | 別起動したカメラシミュレーションの手動走行（i:前進、j/l:旋回、k:停止）。Lab では「手動走行・観察」の走行ボタンを使用 |
 
 機体側の開発入口は [cansat/README.md](cansat/README.md) を参照。SIL接続例はPC上で制御コードの入出力を確認するためのものです。
 
