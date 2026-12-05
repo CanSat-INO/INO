@@ -21,6 +21,9 @@ RUNNER = ROOT / "tools/hybrid_trials/run_gui.py"
 STATES = {"preparing": "準備中", "running": "実行中", "completed": "完了",
           "cancelled": "中断", "failed": "失敗"}
 PREVIEW_BYTES = 128 * 1024
+PHASES = {"ground_wait": "電源投入・地上待機", "ascent": "クレーン上昇",
+          "ascent_pause": "上昇一時停止", "aloft_wait": "上空待機",
+          "post_contact": "着地・振動収束待ち", "rest": "着地後静止", "ground": "Gazebo 地上フェーズ"}
 
 
 def history_root():
@@ -100,7 +103,7 @@ class HybridTrialTab(QWidget):
         layout.insertWidget(2, self.telemetry)
         self.status = QLabel("試験条件を選択してください。")
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        layout.insertWidget(3, self.status)
         self.history = QComboBox()
         self.history.currentIndexChanged.connect(self.show_artifacts)
         self.artifacts = QComboBox()
@@ -134,7 +137,7 @@ class HybridTrialTab(QWidget):
             row = next((json.loads(line) for line in reversed(lines) if line.startswith("{")), None)
             elapsed = time.monotonic() - self.started_at
             if row is None:
-                self.telemetry.setText(f"Gazebo 時計・Main の準備を待機中 · 実時間 {elapsed:.1f} 秒")
+                self.telemetry.setText(f"Gazebo 時計・地上センサーを待機中 · 実時間 {elapsed:.1f} 秒")
             else:
                 position = row.get("position_enu_m")
                 coordinates = " / ".join(f"{value:.2f}" for value in position) if position else "未取得"
@@ -142,17 +145,33 @@ class HybridTrialTab(QWidget):
                 main_label = "未受信" if main is None else str(main)
                 motion = ""
                 if "speed_mps" in row:
-                    motion = f" · 数値速度 {row['speed_mps']:.2f} m/s · 方位 {row['yaw_deg']:.1f}°"
+                    motion = f" · {row['speed_mps']:.2f} m/s"
+                if "yaw_deg" in row:
+                    motion += f" · 方位 {row['yaw_deg']:.1f}°"
+                if "goal_distance_m" in row:
+                    motion += f" · ゴールまで {row['goal_distance_m']:.2f} m"
+                phase = PHASES.get(row["phase"], row["phase"])
+                camera = row.get("camera_state", "未取得")
+                capture_id = row.get("capture_id", row.get("capture_count", "未取得"))
                 self.telemetry.setText(
-                    f"{row['phase']} · 仮想時間 {row['mission_elapsed_s']:.2f} 秒 · 実時間 {elapsed:.1f} 秒\n"
+                    f"{phase} · 仮想時間 {row['mission_elapsed_s']:.2f} 秒 · 実時間 {elapsed:.1f} 秒\n"
                     f"位置 E/N/U {coordinates} m · 機構 {row['mechanism']}{motion}\n"
-                    f"Main 状態 {main_label} · 撮影 ID {row.get('capture_count', '未取得')}"
+                    f"Main 状態 {main_label} · Camera {camera} · 撮影 ID {capture_id}"
                 )
         except (OSError, ValueError):
             pass
         try:
-            log = self.run_folder / "bench.log"
-            if log.is_file(): self.log.setPlainText(read_tail(log))
+            sources = [self.run_folder.parent / "hybrid-launch.log"]
+            sources.extend(self.run_folder / name for name in ("gazebo.log", "bench.log", "resident.log", "build.log"))
+            sections = []
+            for log in sources:
+                if log.is_file():
+                    lines = read_tail(log).splitlines()
+                    if lines:
+                        sections.append(f"[{log.name}]\n" + "\n".join(lines[-12:]))
+            current = "\n\n".join(sections)
+            if current and current != self.log.toPlainText():
+                self.log.setPlainText(current)
         except OSError:
             pass
 

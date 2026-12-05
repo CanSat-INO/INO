@@ -100,10 +100,17 @@ class HybridBench(Bench):
             self.air.flight.phase() if self.start_phase == "power-on" else "ground_start")
         if phase != self.last_phase or now >= self.next_truth_ns:
             elapsed = (now - self.started_clock) / 1e9
+            position = self.last_ground_pos if phase == "ground" else self.air.position()
             row = {"phase": phase, "stamp_ns": now, "mission_elapsed_s": elapsed,
-                   "position_enu_m": self.last_ground_pos if phase == "ground" else self.air.position(),
-                   "mechanism": self.handoff.mechanism, "main_state": self.last_state,
-                   "capture_count": self.last_capture_id}
+                   "position_enu_m": position, "mechanism": self.handoff.mechanism,
+                   "main_state": self.last_state, "capture_id": self.last_capture_id,
+                   "camera_state": self.camera_status["state"]}
+            if position is not None:
+                row["goal_distance_m"] = math.dist(position[:2], self.field.goal_enu_m[:2])
+            if phase == "ground" and self.last_ground_observation is not None:
+                speed = self.last_ground_observation[1]
+                if math.isfinite(speed):
+                    row["speed_mps"] = speed
             if self.handoff.state == "waiting" and self.start_phase == "power-on":
                 row["speed_mps"] = math.hypot(*self.air.flight.velocity)
                 row["yaw_deg"] = math.degrees(self.air.yaw)
