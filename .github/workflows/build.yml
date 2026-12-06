@@ -1,18 +1,6 @@
 name: Monorepo build
 on:
-  pull_request:
-    paths:
-      - 'cansat/**'
-      - 'interfaces/**'
-      - 'examples/module_adapters/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'tools/**'
-      - 'requirements*.txt'
-      - 'pytest.ini'
-      - 'ground_station/**'
-      - 'ros2_ws/**'
-      - '.github/workflows/build.yml'
+  pull_request: {}
   workflow_dispatch:
 permissions:
   contents: read
