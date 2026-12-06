@@ -1,9 +1,6 @@
 name: CAN offline model
 on:
-  pull_request:
-    paths:
-      - 'interfaces/can/**'
-      - '.github/workflows/can-offline.yml'
+  pull_request: {}
   workflow_dispatch:
 permissions:
   contents: read
