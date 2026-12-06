@@ -1,6 +1,36 @@
-# 班内開発用初期版の運用と検証
+# 班内統合版の配布と受入確認
 
-## 2026.12.04 配布候補
+## 配布する版
+
+- **コード基準**は `861a1fce0bcb0e9381cf0538e4c00c1ef5479c2d`（#82・#84の統合後）。
+- **最終配布SHA**はこの資料を含むPRがmainにマージされてから確定する。班長はmainでそのコミットを確認し、コード基準を含むことと、担当CPP・本資料が取得できることを確認してから[告知文案](TEAM_ANNOUNCEMENT.md)へ完全なSHAを記入する。配布前のレビューでは資料PRのHEADを使う。
+- 班員は[導入ガイド](TEAM_QUICKSTART.md)に従い、配布SHAを含む作業ツリーのバッチまたは `launch_ino.sh` から起動する。担当 branch の未コミット差分、プロジェクト・添付、実行フォルダ、SQLite記録は別途保持する。
+
+## 今回の起動先と最小確認
+
+| 目的 | WSL内のフォルダと起動先 |
+|---|---|
+| 統合コード確認 | Ubuntu-26.04 の `/home/chrik/CanSat-INO/ino-integrated-smoke-861a1fce`。HEADはコード基準SHA。リポジトリ直下の `bash tools/module_test_lab/launch_ino.sh` を使用。 |
+| 資料PR | Ubuntu 24.04 側の `/home/chrik/cansat_ino/.lab-team-onboarding`。branch `codex/integrated-team-onboarding`。main `80f30497337c7e0a38d6d36fc72061f6a5eb6115` を土台に、資料を更新した。 |
+| 保持した既存作業 | Ubuntu 側の `/home/chrik/cansat_ino`（`3703a88`）と Ubuntu-26.04 側の `/home/chrik/CanSat-INO/INO`（`35cc7bc`）は担当変更あり。旧レビュー用 `.lab-usability-live`（`7b59be1`）などの既存 worktree もそのまま保持。 |
+
+`start-module-test-lab.bat` は自身と同じフォルダの `camera-simu.ps1 -Action lab` を呼び、そのWSL側フォルダのLabを起動する。Windowsから開く場合は、確認用なら `\\wsl.localhost\Ubuntu-26.04\home\chrik\CanSat-INO\ino-integrated-smoke-861a1fce\start-module-test-lab.bat` が対応する入口。一般配布ではこのパスやレビュー用パスを固定せず、各自が確保した配布SHAのフォルダを使う。
+
+### 最小確認の結果
+
+2026年12月7日、上記の統合コード確認用worktreeをUbuntu 26.04.1（WSL2 / WSLg）、ROS 2 Lyrical、Gazebo Jetty 10.5.0、`rmw_zenoh_cpp`で起動した。既存の依存とGUI用venvを利用し、隔離HOMEで `bash tools/module_test_lab/launch_ino.sh --legacy` を実行した。
+
+1. GUIの「Gazebo 通し試験」で「Gazebo を表示」を有効にし、初期値の標準フィールド・Reference Main＋Mock Drive/Cameraで1回実行。放出高度0.5 m、上昇3秒、無風、Seed 27、ゴール東0.25 m。結果は `completed`（`controller finished and ground truth confirmed goal`）。最終引継ぎは `ground`、走行許可あり、左右3組の画像を保存した。
+2. GUIの試験履歴から `result.json` を選択して本文を確認した。診断の `timing-summary.json` では実測のシミュレーション時間対実時間の比は約0.20。試験設定や大きな成果物はローカルに保存した。
+3. 「Gazebo で数値飛行を再生」で83サンプルの空中再生完了を確認し、「停止」を押した後に再生が所有するプロセスグループの終了を確認した。
+
+今回はWSLランチャーで上記の操作を確認した。Windowsバッチは参照先のコードを照合した。ゼロからの依存導入、別PC・Mac、実機、カメラ自動試験単体、手動走行、担当CPPへの変更は再試験していない。空中ライブ表示と実験記録・SQLiteの全面統合は後続。
+
+## 旧版の再現・過去の検証
+
+以下は旧配布候補と仮想ベンチの検証履歴。旧版を再現するときは既存作業ツリーと分け、旧SHAに含まれる資料を使う。
+
+### 2026.12.04 配布候補
 
 版 `2026.12.04-rc1`、実行版固定SHA `ed8e00557cccc46ef6dccdeaa3b931c413157445`。B1 #73、B3 #79、CAN #77、配布準備 #75・#78を含む。資料更新は実行版より後のため、配布時はこの資料と実行版SHAを併せて案内する。Mac VM・arm64・別PC・実GitHub共有・実機は未検証。竹崎、通し試験へのExternal、初期条件以外、長時間安定性も未検証。CANは合意前のオフライン試作で実機出力には使わない。
 
@@ -10,7 +40,7 @@
 
 ZIP取り込みは、二つの隔離HOMEで既存の自動試験を実行し、合成記録とCSV添付の一致、重複スキップ、異なるプロジェクトへの取り込み拒否とデータ保持を確認した。ZIP取込の実画面操作とゼロからのシステム依存導入は未検証。[手動受入チェックリスト](ACCEPTANCE_CHECKLIST.md)を参照。
 
-### 手動更新と復帰
+## 手動更新と復帰
 
 1. Labを終了し、プロジェクト・実験記録をZIPで別の場所に保存し、復元できることを確認する。未コミット変更も `git status` と差分で確認し、自分でコミットまたは別途バックアップする。Git管理外のデータも保存する。
 2. 担当ブランチを強制更新しない。新しいディレクトリにcloneして配布担当が示すSHAを `git switch --detach SHA` で確認し、必要ならそこから新しい担当ブランチを作る。旧cloneとデータは残す。更新後に `bash scripts/setup.sh` と `bash scripts/doctor.sh` を実行する。

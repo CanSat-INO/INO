@@ -10,15 +10,19 @@ Driveは期限内の走行指令を検証し、仮想または実機の駆動に
 
 ## 試験・画面
 
+[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh drive` を使います。`test-module.sh` はビルドも行います。
+
 ```bash
 bash scripts/test-module.sh drive
 ```
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。同じ `ROS_DOMAIN_ID` を使う。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
+Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。起動ログに出る `ROS_DOMAIN_ID` を別端末にも設定してから環境を読み込む。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
 
-## 練習問題
+## 練習問題と再実行
 
 1. **目的**: 指令欠損時の安全な既定出力。**編集**: `DriveScaffold.cpp`。**入力**: 空の `command`。**出力**: 駆動対象なし。**試験**: `tests/drive_smoke.cpp`、`bash scripts/test-module.sh drive`。**完了条件**: 欠損時に有効な駆動出力が生成されない。
 2. **目的**: 仮の左右速度を計算し制限する。**編集**: 担当.cppと必要な担当.h。**入力**: 仮のv、ω、幅、上限。**出力**: 左右速度。**試験**: 教材の `ino_training_examples` と担当テストで直進・旋回・上限・期限切れを比較。**完了条件**: 仮定と単位を記録し、異常入力で停止。数値は実機値にしない。
 
 出力が動かない場合はビルド後の再起動、同じROSドメイン、期限・セッション・展開ゲートを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
+
+編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh drive` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。

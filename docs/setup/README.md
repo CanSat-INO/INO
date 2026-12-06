@@ -21,7 +21,7 @@ wsl --install -d Ubuntu-26.04
 Windowsから再起動を求められた場合は再起動し、Ubuntuを開いてLinuxユーザー名・
 パスワードを設定する。このパスワードは後のsudoで使う。
 Ubuntu 24.04は従来の比較用環境。班内初期版はUbuntu 26.04で始める。
-Lyrical に移行する場合は [Ubuntu 26.04 を別の WSL 環境に用意する手順](ROS2.md#lyrical-へ移行する-wsl) を参照。
+Lyrical に移行する場合は [Ubuntu 26.04 を別の WSL 環境に用意する手順](ROS2.md#lyrical-へ移行するwsl) を参照。
 
 ```powershell
 wsl --list --verbose
@@ -45,7 +45,7 @@ git clone --branch main https://github.com/CanSat-INO/INO.git ~/INO
 cd ~/INO
 ```
 
-最新の `main` を基点に各担当者が自分の作業ブランチを作成する。未マージの機能は各PRのブランチで確認する。
+班内開発は[配布SHAを選ぶ手順](TEAM_QUICKSTART.md#利用する版を選ぶ)に従い、資料を含む版から担当ブランチを作る。既存の担当cloneではその場でブランチを切り替える前に差分を確認し、必要なら別の作業ツリーを用意する。
 `/home/<ユーザー名>/INO` のようなLinux側へ置く。`/mnt/c/...` よりLinux側を推奨する。
 ユーザー名やホームディレクトリーの名前は各自の環境に合わせる。
 GitHubのアクセス権が必要な場合は各自のアカウントで認証する。

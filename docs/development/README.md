@@ -2,17 +2,12 @@
 
 Main・Drive・Cameraは他担当の完成前にPC上で開発できる。標準環境はUbuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenoh。WindowsはWSL2、MacはUbuntu VMを使う。初回導入は[セットアップ](../setup/README.md)、Macは[Mac案内](../setup/MAC_SETUP.md)。信頼できるC++だけを実行する。
 
-```bash
-cd ~/INO                     # clone先に合わせる
-# 新SDKを含む版を選んでから開始する
-git status
-git rev-parse HEAD
-git switch -c feature/my-module
-bash scripts/test-module.sh main  # drive または camera に変更可
-bash tools/module_test_lab/launch_ino.sh
-```
+[配布SHAから作った担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で作業します。既存の担当コードがある場合は別の作業ツリーを用意し、元の差分と実験データを残してください。リポジトリ直下で `git status --short --branch` と `git rev-parse HEAD` を記録します。
 
-PR未マージ時の取得方法、旧配布版との違い、マージ後に配布SHAを固定する方法は[版の選択](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)を参照する。既存の変更がある場合は `git status` で確認してからブランチを切る。編集後は `git add cansat/development/src/MainScaffold.cpp` のように必要なファイルを指定し、`git commit -m "Implement ..."`、`git push -u origin feature/my-module`。GitHubでmain向けPRを作り試験結果と未確定事項を書く。mainに直接pushしない。
+1. 下の表から自分のCPPを開き、ガイドの小さな課題を1つ実装します。保持状態や宣言が必要なときだけ担当ヘッダーを変更します。
+2. `bash scripts/test-module.sh main` を実行します。Drive・Cameraでは引数を変更します。このコマンドはビルドとCTestを行います。ビルドだけが必要なら `bash scripts/build-module.sh main` を使います。
+3. 担当別ベンチで `run-module.sh` を使う場合は、再ビルド済みの実行ファイルを起動します。**run-module.shは再ビルドしません。** 編集後は一度停止し、手順2に戻り、別の実行結果として再試験します。
+4. 期待結果と実際のログ、使用SHA、未確定事項をまとめ、担当ブランチからPRを作ります。mainへ直接pushしません。
 
 | 担当 | 実装を編集 | 宣言・担当状態 | ガイド |
 |---|---|---|---|
@@ -22,7 +17,7 @@ PR未マージ時の取得方法、旧配布版との違い、マージ後に配
 
 `.h` はクラス・入力と出力の宣言や、tick間で残すメンバー変数を置く。`.cpp` は処理を書く。`update(inputs, dt)` は繰り返し呼ばれ、同じインスタンス内のメンバーは次の呼出しにも残る。`dt` は秒で、正・有限を確認してから使う。比較する時刻のClockDomainを一致させる。共有の `interfaces/include/ino/` やCAN/TWELITE/Wi-Fi仕様は担当だけで変更しない。必要な変更は関係者と相談する。
 
-SDKは各担当が実装する本番ひな形で、初期出力は `NotImplemented`。Exampleは接続確認用、Reference Missionは仮定に基づく参考処理、Test Doubleは評価器の検証用である。Mockは他担当の代替、Externalは外部の担当プログラムを接続する設定。試験が最後まで実行できても、判定の正確さや実機性能に合格したことにはならない。Ground Truthは評価用でMainの入力として使わない。B1通し試験の任意External接続は未対応。担当別ベンチとは別物。
+SDKは各担当が実装する本番ひな形で、初期出力は `NotImplemented`。Exampleは接続確認用、Reference Missionは仮定に基づく参考処理、Test Doubleは評価器の検証用である。Mockは他担当の代替、Externalは外部の担当プログラムを接続する設定。試験が最後まで実行できても、判定の正確さや実機性能に合格したことにはならない。Ground Truthは評価用でMainの入力として使わない。標準の「Gazebo 通し試験」は **Reference Main＋Mock Drive/Camera** を使用します。担当CPPはここへ自動的に差し替わらないため、SDK数値試験または担当別ベンチで確認します。
 
 共通型・数値アルゴリズムはPCでも使えるC++に置く。ESP32やRP2350のGPIO・通信・時計・センサーはIO層に分け、ホストの共通コードへ実機専用ライブラリを直接持ち込まない。配線、単位、時刻、機器仕様は実機担当と確認し、未確定値を決め打ちしない。
 
