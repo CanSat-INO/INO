@@ -91,6 +91,7 @@ jobs:
         run: |
           source /opt/ros/lyrical/setup.bash
           cd ros2_ws
-          colcon build --packages-select ino_bringup
+          colcon build --packages-select ino_bringup ino_camera_sim ino_vision
           source install/setup.bash
+          ros2 launch ino_vision stereo.launch.py --show-args
           ros2 launch ino_bringup development.launch.py
