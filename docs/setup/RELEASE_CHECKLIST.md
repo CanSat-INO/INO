@@ -11,12 +11,16 @@
 | 目的 | WSL内のフォルダと起動先 |
 |---|---|
 | 統合コード確認 | Ubuntu-26.04 の `/home/chrik/CanSat-INO/ino-integrated-smoke-861a1fce`。HEADはコード基準SHA。リポジトリ直下の `bash tools/module_test_lab/launch_ino.sh` を使用。 |
-| 資料PR | Ubuntu 24.04 側の `/home/chrik/cansat_ino/.lab-team-onboarding`。branch `codex/integrated-team-onboarding`。main `80f30497337c7e0a38d6d36fc72061f6a5eb6115` を土台に、資料を更新した。 |
+| 資料PR #87 | Ubuntu 24.04 側の `/home/chrik/cansat_ino/.lab-team-onboarding`。branch `codex/integrated-team-onboarding`。 |
 | 保持した既存作業 | Ubuntu 側の `/home/chrik/cansat_ino`（`3703a88`）と Ubuntu-26.04 側の `/home/chrik/CanSat-INO/INO`（`35cc7bc`）は担当変更あり。旧レビュー用 `.lab-usability-live`（`7b59be1`）などの既存 worktree もそのまま保持。 |
+
+PR #87 の GitHub 上の比較先は `main` の `54f3b11430f73f334a2b07cef1846734bbaf8adc`（2026年12月8日確認）。追記前の PR HEAD は `3e7bab02457dd82c362c9181a66782b3d4b0d3f8` で、その親コミット兼比較先との分岐点が `80f30497337c7e0a38d6d36fc72061f6a5eb6115`。最終配布SHAは #87 のマージ後に確定する。
 
 `start-module-test-lab.bat` は自身と同じフォルダの `camera-simu.ps1 -Action lab` を呼び、そのWSL側フォルダのLabを起動する。Windowsから開く場合は、確認用なら `\\wsl.localhost\Ubuntu-26.04\home\chrik\CanSat-INO\ino-integrated-smoke-861a1fce\start-module-test-lab.bat` が対応する入口。一般配布ではこのパスやレビュー用パスを固定せず、各自が確保した配布SHAのフォルダを使う。
 
 ### 最小確認の結果
+
+#### 標準通し試験と空中再生
 
 2026年12月7日、上記の統合コード確認用worktreeをUbuntu 26.04.1（WSL2 / WSLg）、ROS 2 Lyrical、Gazebo Jetty 10.5.0、`rmw_zenoh_cpp`で起動した。既存の依存とGUI用venvを利用し、隔離HOMEで `bash tools/module_test_lab/launch_ino.sh --legacy` を実行した。
 
@@ -24,7 +28,13 @@
 2. GUIの試験履歴から `result.json` を選択して本文を確認した。診断の `timing-summary.json` では実測のシミュレーション時間対実時間の比は約0.20。試験設定や大きな成果物はローカルに保存した。
 3. 「Gazebo で数値飛行を再生」で83サンプルの空中再生完了を確認し、「停止」を押した後に再生が所有するプロセスグループの終了を確認した。
 
-今回はWSLランチャーで上記の操作を確認した。Windowsバッチは参照先のコードを照合した。ゼロからの依存導入、別PC・Mac、実機、カメラ自動試験単体、手動走行、担当CPPへの変更は再試験していない。空中ライブ表示と実験記録・SQLiteの全面統合は後続。
+#### 引数なしの起動とプロジェクト内の履歴
+
+2026年12月8日、同じコード基準SHA・Ubuntu 26.04.1のWSLg環境で既存GUI用venvを使い、別の隔離HOMEから `bash tools/module_test_lab/launch_ino.sh` を引数なしで起動した。ProjectHubの「＋ 新しいプロジェクトを作る」から試験用プロジェクトを「作成して開く →」で開き、ホームの「シミュレーション」にある「Gazebo 通し試験」へ進んだ。「履歴を更新」で保存済みの実行を表示し、`result.json` の `completed`、`bench-clock.csv`、`bench.log` をプレビューした。Labを閉じるとProjectHubへ戻った。
+
+履歴には12月7日の標準通し試験結果のコピーを使用した。所有情報の設定は新しい隔離HOME内のコピーに限り、元ファイルのチェックサムが変わっていないことを確認した。通し試験の再実行は省略した。
+
+Windowsバッチは参照先のコードを照合した。ゼロからの依存導入、別PC・Mac、実機、カメラ自動試験単体、手動走行、担当CPPへの変更は再試験していない。空中ライブ表示と実験記録・SQLiteの全面統合は後続。
 
 ## 旧版の再現・過去の検証
 
