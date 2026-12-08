@@ -68,7 +68,7 @@ class HybridTrialTab(QWidget):
         self.started_at = None
 
         layout = QVBoxLayout(self)
-        note = QLabel('試作版: 標準フィールドのReference Main・Mock Drive/Camera。実測校正なし。基準の0.5m・無風・東0.25m以外は未検証です。')
+        note = QLabel('試作版: 標準フィールド。MainはReference／SDK、Drive・CameraはMock／External。実測校正なし。基準の0.5m・無風・東0.25m以外は未検証です。')
         note.setWordWrap(True)
         layout.addWidget(note)
         form = QFormLayout()
@@ -76,11 +76,11 @@ class HybridTrialTab(QWidget):
         self.phase = self.combo(form, "開始フェーズ", (("電源投入から", "power-on"),))
         self.release = self.combo(form, "放出方式", (("INØ クレーン", "crane"),))
         self.controller = self.combo(form, "Main Controller",
-                                     (("参考ミッション", "reference"),))
+                                     (("Reference Main（参考ミッション）", "reference"),
+                                      ("SDK Main（担当CPP）", "sdk")))
         self.roles = {}
-        self.roles['main'] = self.combo(form, 'Main', (('Reference', 'external'),))
         for role in ('drive', 'camera'):
-            self.roles[role] = self.combo(form, role.title(), (('Mock', 'mock'),))
+            self.roles[role] = self.combo(form, role.title(), (('Mock', 'mock'), ('External（担当CPP）', 'external')))
         self.height = self.number(form, "放出高度 (m)", .5, .1, 200)
         self.east = self.number(form, "東向き風速 (m/s)", 0, -30, 30)
         self.north = self.number(form, "北向き風速 (m/s)", 0, -30, 30)
@@ -212,7 +212,7 @@ class HybridTrialTab(QWidget):
         if not 0 <= seed < 2**64:
             raise ValueError("Seedは符号なし64ビット整数です。")
         return {"field": self.field.currentData(), "start-phase": self.phase.currentData(),
-                "controller": controller, **{key: widget.currentData() for key, widget in self.roles.items()},
+                "controller": controller, "main": "external", **{key: widget.currentData() for key, widget in self.roles.items()},
                 "height-m": self.height.value(), "wind-east-mps": self.east.value(),
                 "wind-north-mps": self.north.value(), "lift-duration-s": self.lift.value(), "seed": seed,
                 "goal-east-m": self.goal_east.value(), "goal-north-m": self.goal_north.value()}
