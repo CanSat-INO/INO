@@ -4,49 +4,41 @@ WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは�
 
 ## 利用する版を選ぶ
 
-### 旧配布版 2026.12.04-rc1
+統合のコード基準は `861a1fce0bcb0e9381cf0538e4c00c1ef5479c2d`。SDKの.cpp分離、自動Stop&Go、Lab内の手動走行、通し試験と数値飛行の再生を含みます。班員は、**このガイドを含む版の配布SHA**を[班内告知](TEAM_ANNOUNCEMENT.md)で受け取り、そのコミットから担当ブランチを作ってください。配布SHAは資料PRのマージ後に班長が確定します。コード基準SHAは今回の動作確認の識別に使います。
 
-固定SHA `ed8e00557cccc46ef6dccdeaa3b931c413157445` は旧SDKの実行版で、Scaffoldの `update()` は `.h` 内にあります。この版を利用する場合は**そのコミットに含まれる旧版のガイド**に従ってください。このページ後半の `src/*.cpp` 編集手順は旧配布版では使えません。
-
-```bash
-git clone https://github.com/CanSat-INO/INO.git
-cd INO
-git switch --detach ed8e00557cccc46ef6dccdeaa3b931c413157445
-git rev-parse HEAD
-git switch -c feature/my-module
-bash scripts/setup.sh
-bash scripts/doctor.sh
-```
-
-### 新SDK開発版
-
-このページ後半の `.cpp` 手順はSDK分離を含む版向けです。PR #81が未マージの間は、レビュー対象のブランチを取得し、担当用ブランチを作ります。ブランチは更新されるため、`git rev-parse HEAD` の結果を記録してください。
+初めて導入する場合は、Ubuntu内で新しいフォルダを使います。以下の `配布SHA` を告知された完全なSHAに置き換えます。
 
 ```bash
-git clone https://github.com/CanSat-INO/INO.git
-cd INO
-git fetch origin pull/81/head:refs/remotes/origin/review/sdk-cpp
-git switch -c feature/my-module origin/review/sdk-cpp
+git clone https://github.com/CanSat-INO/INO.git ~/INO-team
+cd ~/INO-team
+git fetch origin main
+RELEASE_SHA=配布SHA
+git switch -c feature/my-module "$RELEASE_SHA"
 git rev-parse HEAD
 bash scripts/setup.sh
 bash scripts/doctor.sh
+bash tools/module_test_lab/launch_ino.sh
 ```
 
-PRマージ後の配布では、**班が検証して告知した新しい配布SHA**を固定してください。以下の `配布担当が告知した完全なSHA` は実際の値に置き換えます。未確定のSHAをこの資料では捏造しません。
+`git rev-parse HEAD` が配布SHAと一致することを確認してから編集を始めます。Windowsのバッチを使う場合は、**同じフォルダ**の `start-module-test-lab.bat` を開きます。WSL内のcloneなら、例は `\\wsl.localhost\Ubuntu-26.04\home\ユーザー名\INO-team\start-module-test-lab.bat` です。バッチは同じフォルダの `camera-simu.ps1` を経由します。UNCパスに書かれたディストリビューションを選び、Ubuntu 26.04であることを確認して、そのフォルダのLabを起動します。Windowsドライブ上のcloneでは既定の `Ubuntu-26.04` で同じパスを解決します。
+
+既に担当コードがある場合は、元のcloneで `git status --short --branch`、`git rev-parse HEAD`、`git worktree list` を確認し、別cloneか別worktreeに配布SHAを用意します。既存cloneから別worktreeを作る例です。ブランチ名と新規フォルダ名は担当に合わせて一意にします。
 
 ```bash
 git fetch origin main
-# 例: RELEASE_SHA=配布担当が告知した完全なSHA
-RELEASE_SHA='配布担当が告知した完全なSHA'
-git cat-file -e "${RELEASE_SHA}^{commit}"
-git merge-base --is-ancestor "$RELEASE_SHA" origin/main
-git cat-file -e "${RELEASE_SHA}:cansat/development/src/MainScaffold.cpp"
-git switch --detach "$RELEASE_SHA"
-git rev-parse HEAD  # 告知されたSHAと照合
-git switch -c feature/my-module
+RELEASE_SHA=配布SHA
+git worktree add -b feature/my-module-integrated ~/INO-team-integrated "$RELEASE_SHA"
+cd ~/INO-team-integrated
+git rev-parse HEAD
 ```
 
-新しい配布SHAが未告知の場合は新SDK開発版の手順を使い、固定済みの正式配布版と呼ばないでください。旧配布版の機能・検証状況は[配布チェックリスト](RELEASE_CHECKLIST.md)を参照。別PCでの新規導入は未検証です。既存作業の更新・復帰は[バックアップ・復帰手順](RELEASE_CHECKLIST.md#手動更新と復帰)に従います。
+以降のセットアップとLab起動は新しいフォルダで行います。旧作業ツリー、Git管理外の実験成果物、プロジェクト・添付・SQLite記録を保持します。[手動更新と復帰](RELEASE_CHECKLIST.md#手動更新と復帰)を参照してください。開発用の隔離venvが必要なら、mainにある[WSL開発環境](../development/DEV_ENVIRONMENT_WSL.md)も使えます。
+
+### 旧版の再現
+
+`ed8e00557cccc46ef6dccdeaa3b931c413157445` は旧配布版の再現専用です。別cloneまたは別worktreeで固定し、そのコミットの資料を参照します。この版はScaffoldの処理がヘッダーにあります。
+
+## 軽量構成で開発する
 
 描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
 
@@ -69,39 +61,12 @@ CAN担当向けの[日本語ガイド](../../interfaces/can/TEAM_GUIDE_JA.md)は
 
 CAN CIのPython 3.12はそのジョブで選んだバージョンです。Ubuntu 26.04のPython 3.14.4と `cantools==45.3.0` の隔離venvでも、#76のDBC検証、オフライン6試験とCLI、および生成C/C++のスモーク試験に成功しました。これは実機や他のPython環境の保証ではありません。
 
-## Main
+## 最初の試験と担当コード
 
-`cansat/development/src/MainScaffold.cpp` の `update()` を編集します。配布時はTODOです。
-
-```bash
-bash scripts/build-module.sh main
-bash scripts/test-module.sh main
-/usr/bin/python3 tools/sim_trials/run.py --scenario crane --controller sdk --seed 27 --out /tmp/ino-main-trial
-```
-
-`result.json` の検知時刻・遅延と `events.csv` の状態遷移を確認します。`sensors.csv` は担当コードへの入力、`ground_truth.json` は試験後の評価用です。起動先が既にあるときは別の `--out` を指定します。走行指令を含むExternal接続は [SDKガイド](INO_SDK.md#両externalでの接続確認) を使います。
-
-## Drive
-
-`cansat/development/src/DriveScaffold.cpp` の `update()` を編集します。
-
-```bash
-bash scripts/build-module.sh drive
-bash scripts/test-module.sh drive
-```
-
-[SDKガイド](INO_SDK.md#12月4日までの疎通確認) のDriveベンチとExampleを起動し、並進・角速度指令、左右仮想履帯値、指令停止後のゼロ速度を確認します。Exampleは接続確認用です。実機エンコーダーのPPR・駆動軸カウントは未確定です。
-
-## Camera
-
-`cansat/development/src/CameraScaffold.cpp` の `update()` を編集します。
-
-```bash
-bash scripts/build-module.sh camera
-bash scripts/test-module.sh camera
-```
-
-[Camera独立試験](INO_SDK.md#cameraの独立試験) の手順でベンチとExampleを起動し、撮影要求、左右画像、Capture ID、保持状態、Mock地上局の受信を確認します。Mock受信は実機地上局の保存ACKではありません。
+- **統合版の確認**は「Gazebo 通し試験」→「Gazebo を表示」→「実行」です。完了後に履歴から `result.json` を選び、必要なら「成果物を開く」で外部表示します。「Gazebo で数値飛行を再生」を押し、再生を終えるには「停止」を押します。[標準条件・結果・異常時の確認](../../tools/module_test_lab/README_HYBRID_TRIAL_JA.md)
+- **カメラ自動走行**は「Gazebo カメラ試験」→「試験条件」→「基本条件」の「撮影方式」で「停止後同時」または「停止後順次」を選び、「自動試験を Gazebo・RViz で表示」にチェックして「自動走行・撮影を開始」を押します。手動なら「手動走行・観察」を選び、走行ボタンを押し続け、離して停止します。「停止」で観察を終了します。[詳細とログ](../../tools/module_test_lab/README_CAMERA_SIM_JA.md)
+- **数値試験**は「高速数値試験」→「Controller」で 「Reference Mission（参考アルゴリズム）」「Example（接続確認・落下／着地検知なし）」「SDK（担当者用）」から、参考処理・接続確認・担当Mainに応じて選び、「試験開始」。履歴と「PNG・CSV・結果・ログ」から `result.json`、CSV、ログを選び、「ファイルを開く」か「保存先を開く」で確認します。設定やシナリオは入力で、結果とログは実行で生成されます。
+- **担当CPPの開発**は[Main](../development/MAIN_GUIDE.md)、[Drive](../development/DRIVE_GUIDE.md)、[Camera](../development/CAMERA_GUIDE.md)の順路で進めます。いずれも `test-module.sh` がビルドも行い、`run-module.sh` は既存の実行ファイルを起動します。標準通し試験は Reference Main＋Mock Drive/Camera を使い、担当CPPの編集はその構成に自動反映されません。
 
 ## Vision
 
