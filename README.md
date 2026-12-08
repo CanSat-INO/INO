@@ -2,6 +2,8 @@
 
 機体コード、地上局、Test Lab、ROS 2/GazeboのシミュレーションをまとめたMonorepo。
 
+共有C++の編集先は [cansat/development](cansat/development/README.md) です。CMakeで単体試験・SDKを実行し、PlatformIOの `cansat/main`、`cansat/drive`、`cansat/camera` はESP32の入出力を担当します。Driveでは同じ計算ソースを両方からビルドします。ROS 2とGazeboは `ros2_ws/src` で担当します。Referenceは比較用処理、Mockは相手装置の代替です。
+
 ## 初めて使う人へ
 
 **[クローンから起動までのREADME](docs/setup/README.md)** を参照。
