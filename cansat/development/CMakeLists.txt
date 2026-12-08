@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(ino_module_scaffolds LANGUAGES CXX)
 enable_testing()
-add_library(ino_scaffolds STATIC src/MainScaffold.cpp src/DriveScaffold.cpp src/CameraScaffold.cpp)
+add_library(ino_scaffolds STATIC src/MainScaffold.cpp src/DriveScaffold.cpp src/CameraScaffold.cpp src/DriveKinematics.cpp)
 target_include_directories(ino_scaffolds PUBLIC include ../../interfaces/include)
 target_compile_features(ino_scaffolds PUBLIC cxx_std_17)
 foreach(module IN ITEMS main camera drive)
@@ -30,3 +30,7 @@ add_test(NAME ino_resident COMMAND ${Python3_EXECUTABLE}
 add_executable(ino_training_examples tests/training_examples.cpp)
 target_link_libraries(ino_training_examples PRIVATE ino_sdk)
 add_test(NAME ino_training_examples COMMAND ino_training_examples)
+
+add_executable(ino_drive_kinematics_test tests/drive_kinematics.cpp)
+target_link_libraries(ino_drive_kinematics_test PRIVATE ino_scaffolds)
+add_test(NAME ino_drive_kinematics COMMAND ino_drive_kinematics_test)
