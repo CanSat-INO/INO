@@ -57,7 +57,7 @@ bash scripts/run-module.sh main
 
 `run-module.sh ROLE` は担当者の `update()` を実行する。配布時点では `NotImplemented` で、出力は無効。 `example` と `combined-example` は接続確認用の固定処理で、担当の `update()` は実行しない。
 
-`test-module.sh ROLE` は担当別のシグネチャ、共通出力の既定値と安全ゲート、接続確認Exampleを試験する。担当の動作試験は `cansat/development/tests/ROLE_smoke.cpp` の `main()` に追加する。例えばMainは鮮度のある入力と指定ゴールからの指令、Driveは速度上限と欠損時の出力、CameraはID照合と不正ペア拒否を担当コードの期待値で検査する。担当実装の成功を `NotImplemented` と比較する試験は不要。
+`test-module.sh ROLE` は担当CPPの異常入力時の出力、共通出力の既定値と安全ゲート、接続確認Exampleを試験する。担当の動作試験は `cansat/development/tests/ROLE_smoke.cpp` の `main()` に追加する。例えばMainは鮮度のある入力と指定ゴールからの指令、Driveは速度上限と欠損時の出力、CameraはID照合と不正ペア拒否を担当コードの期待値で検査する。担当実装の成功を `NotImplemented` と比較する試験は不要。
 
 ## Main・Driveが待たずに実装するための入力
 

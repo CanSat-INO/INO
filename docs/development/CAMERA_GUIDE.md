@@ -16,7 +16,7 @@ Cameraは撮影要求と左右画像のID・状態を管理し、保持と受信
 bash scripts/test-module.sh camera
 ```
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Camera試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh camera`。詳細は[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)。`example` は疎通用、`template` は自分の実装。結果フォルダーの `module-events.jsonl` と左右画像でID・状態・Mock地上局の受信を確認する。Mock ACKは実機での保存保証ではない。カメラ取付設計の「Gazebo カメラ試験」と担当ロジック用ベンチ、B1通し試験の任意External未対応を区別する。
+Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Camera試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh camera`。詳細は[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)。`example` は疎通用、`template` は自分の実装。結果フォルダーの `module-events.jsonl` と左右画像でID・状態・Mock地上局の受信を確認する。Mock ACKは実機での保存保証ではない。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
 
 ## 練習問題と再実行
 
