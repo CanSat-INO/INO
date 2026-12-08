@@ -1,6 +1,6 @@
 # 試験の進め方
 
-担当の `tests/main_smoke.cpp`、`drive_smoke.cpp`、`camera_smoke.cpp` に、自分の実装に合った入力と期待値を追加する。初期smokeは署名と分離した.cppの呼出しを確認する。`tests/sdk.cpp` は共通型・安全ゲートを検査し、`tests/resident.py` は接続Exampleを検査する。担当が実装した後のupdateに `NotImplemented` を要求しない。
+担当の `tests/main_smoke.cpp`、`drive_smoke.cpp`、`camera_smoke.cpp` に、自分の実装に合った入力と期待値を追加する。初期smokeは署名と分離した.cppの呼出しを確認する。`tests/sdk.cpp` は共通型・安全ゲートを検査し、`tests/resident.py` は接続Exampleを検査する。担当が実装した後のupdateに `NotImplemented` を要求しない。`test-module.sh` はビルドとテストを行う。`build-module.sh` はビルドのみ、`run-module.sh` は既存バイナリの起動のみ。CPP変更時はビルドしてから起動し直す。
 
 ```bash
 bash scripts/test-module.sh main  # drive / camera も同様
