@@ -1,0 +1,33 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Fixed Frame: base_link
+    Background Color: 35; 35; 40
+  Displays:
+    - Class: rviz_default_plugins/TF
+      Name: Camera frames
+      Enabled: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Stereo points
+      Enabled: true
+      Topic:
+        Value: /vision/points2
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: RGB8
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 4
+      Pitch: 0.65
+      Yaw: 0.8
+      Focal Point:
+        X: 1
+        Y: 0
+        Z: 0.2
