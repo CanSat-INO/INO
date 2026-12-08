@@ -76,15 +76,17 @@ def write_timing_summary(out, gui):
 def build_controller(controller, out, root=ROOT):
     adapter = root / 'examples/module_adapters/resident.cpp'
     sdk = root / 'cansat/development'
-    sources = [adapter, sdk / 'src/DriveScaffold.cpp', sdk / 'src/CameraScaffold.cpp']
+    main_source = sdk / 'src/MainScaffold.cpp'
+    if controller not in ('reference', 'sdk'):
+        raise ValueError(f'unknown Main controller: {controller}')
+    if controller == 'sdk' and not main_source.is_file():
+        raise ValueError(f'cannot find SDK Main source: {main_source}')
+    sources = [adapter, *sorted(source for source in (sdk / 'src').glob('*.cpp')
+                                if controller == 'sdk' or source != main_source)]
     flags = []
     if controller == 'reference':
         header = root / 'tools/hybrid_trials/controllers/reference_main.hpp'
         flags.append('-DINO_TRIAL_CONTROLLER_HEADER=' + json.dumps(str(header), ensure_ascii=False))
-    elif controller == 'sdk':
-        sources.append(sdk / 'src/MainScaffold.cpp')
-    else:
-        raise ValueError(f'unknown Main controller: {controller}')
 
     binary = out / 'controller'
     command = ['g++', '-std=c++17', '-O1', '-I' + str(root / 'interfaces/include'),
