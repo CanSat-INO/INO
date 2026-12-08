@@ -5,12 +5,12 @@ import os
 from pathlib import Path
 import signal
 import csv
+from hashlib import sha256
 import subprocess
 import sys
 import time
 from collections import Counter
 from statistics import median
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -73,11 +73,61 @@ def write_timing_summary(out, gui):
     (out / 'timing-summary.json').write_text(json.dumps(report, indent=2) + '\n')
 
 
+def build_controller(controller, out, root=ROOT):
+    adapter = root / 'examples/module_adapters/resident.cpp'
+    sdk = root / 'cansat/development'
+    sources = [adapter, sdk / 'src/DriveScaffold.cpp', sdk / 'src/CameraScaffold.cpp']
+    flags = []
+    if controller == 'reference':
+        header = root / 'tools/hybrid_trials/controllers/reference_main.hpp'
+        flags.append('-DINO_TRIAL_CONTROLLER_HEADER=' + json.dumps(str(header), ensure_ascii=False))
+    elif controller == 'sdk':
+        sources.append(sdk / 'src/MainScaffold.cpp')
+    else:
+        raise ValueError(f'unknown Main controller: {controller}')
+
+    binary = out / 'controller'
+    command = ['g++', '-std=c++17', '-O1', '-I' + str(root / 'interfaces/include'),
+               '-I' + str(sdk / 'include'), *flags, *map(str, sources), '-o', str(binary)]
+    paths = [*sources, *(sdk / 'include').glob('*.h'), *(root / 'interfaces/include').rglob('*.hpp'),
+             root / 'tools/sim_trials/controllers/numerical_main.hpp']
+    if controller == 'reference':
+        paths.append(header)
+
+    def source_hashes():
+        return {str(p.relative_to(root)): sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+
+    def git(*args):
+        result = subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=False)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    commit = git('rev-parse', 'HEAD')
+    status = git('status', '--porcelain')
+    record = {'controller': controller, 'commit': commit,
+              'worktree_dirty': bool(status) if status is not None else None,
+              'source_sha256': source_hashes(), 'command': command}
+    provenance = out / 'controller-build.json'
+    provenance.write_text(json.dumps(record, indent=2) + '\n')
+    with (out / 'build.log').open('w') as log:
+        subprocess.run(['g++', '--version'], stdout=log, stderr=subprocess.STDOUT, check=True)
+        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
+    if record['source_sha256'] != source_hashes() or commit != git('rev-parse', 'HEAD'):
+        raise ValueError('Controller source or revision changed during build')
+    record['binary_sha256'] = sha256(binary.read_bytes()).hexdigest()
+    provenance.write_text(json.dumps(record, indent=2) + '\n')
+    return binary
+
+
 def main():
+    import yaml
+
     p = argparse.ArgumentParser()
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--wall-timeout', type=float, default=240.)
     p.add_argument('--gui', action='store_true')
+    p.add_argument('--controller', choices=('reference', 'sdk'), default='reference')
+    for role in ('drive', 'camera'):
+        p.add_argument('--' + role, choices=('mock', 'external'), default='mock')
     p.add_argument('--height-m', type=float, default=.5)
     p.add_argument('--lift-duration-s', type=float, default=3.)
     p.add_argument('--wind-east-mps', type=float, default=0.)
@@ -95,25 +145,21 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     (out / 'ground').mkdir()
     # Illustrative only; these are not hardware specifications or acceptance criteria.
-    spec = {'modes': {'main': 'external', 'camera': 'mock', 'drive': 'mock',
+    spec = {'modes': {'main': 'external', 'camera': a.camera, 'drive': a.drive,
                       'vision': 'disabled', 'station': 'mock'},
-            'bench_fault': 'none', 'start_phase': 'power-on', 'world': 'ground_navigation',
+            'controller': a.controller, 'bench_fault': 'none', 'start_phase': 'power-on', 'world': 'ground_navigation',
             'field': 'standard', 'height_m': a.height_m, 'lift_duration_s': a.lift_duration_s,
             'wind_east_mps': a.wind_east_mps, 'wind_north_mps': a.wind_north_mps, 'faults': {}, 'seed': a.seed,
             'goal_enu_m': [a.goal_east_m, a.goal_north_m, 0.], 'goal_tolerance_m': .13}
     (out / 'spec.json').write_text(json.dumps(spec, indent=2) + '\n')
     cfg = yaml.safe_load((ROOT / 'ros2_ws/src/ino_mission_sim/config/ground_navigation.yaml').read_text())
     robot = cfg['robot']
-    binary = out / 'controller'
-    header = ROOT / 'tools/hybrid_trials/controllers/reference_main.hpp'
-    build = ['g++', '-std=c++17', '-O1', '-I' + str(ROOT / 'interfaces/include'),
-             '-I' + str(ROOT / 'cansat/development/include'),
-             '-DINO_TRIAL_CONTROLLER_HEADER="' + str(header) + '"',
-             str(ROOT / 'examples/module_adapters/resident.cpp'),
-             str(ROOT / 'cansat/development/src/DriveScaffold.cpp'),
-             str(ROOT / 'cansat/development/src/CameraScaffold.cpp'), '-o', str(binary)]
-    with (out / 'build.log').open('w') as f:
-        subprocess.run(build, stdout=f, stderr=subprocess.STDOUT, check=True)
+    try:
+        binary = build_controller(a.controller, out)
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
+        terminal = {'status': 'failed', 'reason': f'Main build failed: {error}; see build.log'}
+        (out / 'result.json').write_text(json.dumps(terminal, indent=2) + '\n')
+        return 1
     cmds = [
         ('gazebo', ['ros2', 'launch', str(ROOT / 'ros2_ws/src/ino_mission_sim/launch/ground.launch.py'),
                     'gui:=' + str(a.gui).lower(), 'rviz:=false', 'sensors_only:=true', 'drive:=true',
@@ -123,6 +169,10 @@ def main():
         ('resident', [sys.executable, str(ROOT / 'examples/module_adapters/resident.py'),
                       'main', str(binary), 'hybrid', '--diagnostics', str(out / 'resident-timing.jsonl')]),
     ]
+    for role in ('drive', 'camera'):
+        if getattr(a, role) == 'external':
+            cmds.append((role, [sys.executable, str(ROOT / 'examples/module_adapters/resident.py'),
+                                role, str(binary), 'template']))
     processes, logs = [], []
     terminal = None
     cpu_stream = (out / 'process-cpu.csv').open('w', newline='')

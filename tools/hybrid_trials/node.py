@@ -34,6 +34,7 @@ class HybridBench(Bench):
         self.truth = truth
         self.handoff = Handoff(timeout_s=10.)
         self.pose_process = None
+        self.controller = spec.get("controller", "reference")
         self.start_phase = spec["start_phase"]
         self.started_clock = None
         self.last_step_ns = None
@@ -175,7 +176,19 @@ class HybridBench(Bench):
                              math.hypot(omega.x, omega.y, omega.z), stamp)
 
     def receive(self, role, msg):
+        if self.mission_end is not None:
+            return
         if role != "main":
+            if role in ("drive", "camera") and self.modes[role] == "external":
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    data = None
+                if (isinstance(data, dict) and data.get("kind") == "status"
+                        and data.get("detail") == "NotImplemented"
+                        and self.count_publishers(f"/bench/{role}/output") == 1):
+                    self.fail(f"External {role} is NotImplemented; see {role}.log")
+                    return
             return super().receive(role, msg)
         try:
             if self.count_publishers("/bench/main/output") != 1:
@@ -206,7 +219,16 @@ class HybridBench(Bench):
             if status.get("blocked"):
                 self.send("station", "blocked_request", detail=status["blocked"], stamp_ns=self.stamp_ns)
             kind = data.get("kind")
-            if kind == "status" or self.finish_confirmation is not None:
+            if self.finish_confirmation is not None:
+                return
+            if kind == "status" and self.controller == "sdk" and data.get("detail") == "NotImplemented":
+                self.fail("SDK Main is NotImplemented; implement cansat/development/src/MainScaffold.cpp")
+                return
+            if kind == "stop" and self.controller == "sdk" and data.get("reason") in ("safe", "emergency"):
+                self.main_drive_deadline(data)
+                self.fail("SDK Main requested " + data["reason"] + " stop")
+                return
+            if kind == "status":
                 return
             if kind == "capture" and self.handoff.state != "ground":
                 raise ValueError("capture requires Gazebo ground handoff")
@@ -276,6 +298,7 @@ class HybridBench(Bench):
             self.mission_end = ("failed", reason)
             self.handoff.invalidate()
             self.stop_motion()
+            self.send("drive", "stop", reason="safe")
             self.send("station", "hybrid_terminal", status="failed", reason=reason)
 
     def destroy_node(self):

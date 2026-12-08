@@ -46,3 +46,41 @@ def test_hybrid_keeps_one_controller_and_uses_simulation_ticks(tmp_path):
     assert lines[1] == ''
     assert lines[2] == ' | state 2 generation 0'
     assert lines[3] == ' | state 2 generation 0'
+
+
+def test_hybrid_sdk_build_links_current_main_source(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import shutil
+
+    monkeypatch.syspath_prepend(str(ROOT / 'tools/hybrid_trials'))
+    from run_reference import build_controller
+
+    checkout = tmp_path / 'checkout'
+    for folder in ('interfaces/include', 'examples/module_adapters', 'tools/sim_trials/controllers',
+                   'cansat/development/include', 'cansat/development/src'):
+        shutil.copytree(ROOT / folder, checkout / folder)
+
+    source = checkout / 'cansat/development/src/MainScaffold.cpp'
+    packet = ('100 sensors 0 100 0 0 0 9.8 0 0 0 1 0 0 0 1 '
+              '1 30.4 130.9 0 0 0 0 11 22 10 0 3 0 100 0 0 hybrid 1 1 0 100 101325 1000000000\n')
+    hashes = []
+    for variant, state in (('Boot', 0), ('Standby', 1)):
+        source.write_text(
+            '#include "MainScaffold.h"\n'
+            'MainOutputs MainScaffold::update(const MainInputs&, float) {\n'
+            '    MainOutputs out;\n'
+            f'    out.state = ino::MissionState::{variant};\n'
+            '    return out;\n}\n'
+        )
+        out = tmp_path / variant
+        out.mkdir()
+        binary = build_controller('sdk', out, checkout)
+        result = subprocess.run([str(binary), 'main', 'hybrid'], input=packet, text=True,
+                                capture_output=True, check=True, timeout=3)
+        assert result.stdout.strip() == f'status NotImplemented | state {state} generation 0'
+        build = json.loads((out / 'controller-build.json').read_text())
+        assert build['source_sha256'][str(source.relative_to(checkout))] == hashlib.sha256(source.read_bytes()).hexdigest()
+        assert build['binary_sha256'] == hashlib.sha256(binary.read_bytes()).hexdigest()
+        hashes.append(build['binary_sha256'])
+    assert hashes[0] != hashes[1]

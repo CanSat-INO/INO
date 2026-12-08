@@ -1,6 +1,23 @@
 # B1 標準Gazebo・数値飛行の引継ぎ中間版
 
-**未完成。** 本ディレクトリは既存の未コミットB1成果を保護した中間版で、起動からゴールまでの通しミッションではない。本番担当コードのアルゴリズムや実機性能を保証しない。
+標準フィールドで数値飛行からGazebo走行へ引き継ぐ通し試験です。Reference MainかSDK Main、MockかExternalのDrive・Cameraを選択できます。
+
+## 担当CPPを試す
+
+1. `cansat/development/src/MainScaffold.cpp` を編集し、`bash scripts/test-module.sh main` とLabの「高速数値試験」でSDKを選んで入力と状態を確認します。
+2. Labの「Gazebo 通し試験」で「Main Controller」を「SDK Main（担当CPP）」にし、Drive・CameraをMockにして「実行」を押します。CLIは下記です。Reference Mainを選ぶと既存の比較用処理が使われます。SDK Mainは実行ごとに同じ作業ツリーから `MainScaffold.cpp` をビルドします。
+3. Main単独の確認後に、DriveかCameraを「External（担当CPP）」へ切り替えます。Driveは `DriveScaffold.cpp` から有効な `simulated_twist` を返し、Cameraは `CameraScaffold.cpp` で左右の取得結果を確認し、対応するIDに `Held` を返します。CAN、PWM、実機の撮影や転送は接続しません。分離・展開は仮想ベンチの機構モデルが引き続き管理します。
+
+```bash
+bash tools/hybrid_trials/run_reference.sh --controller sdk --out /tmp/ino-sdk-main-01
+bash tools/hybrid_trials/run_reference.sh --controller sdk --drive external --camera external --out /tmp/ino-sdk-team-01
+```
+
+終了後に履歴から `result.json`、`spec.json`、入出力の `module-events.jsonl` を確認します。`controller-build.json` にGit HEAD、未コミットの有無、共有ソース・ヘッダーのSHA-256、コンパイル引数、実行バイナリのSHA-256を保存します。未コミットの変更を含む場合はHEADとソースハッシュを併記します。ビルド失敗は `build.log`、未実装は `result.json`、応答途絶と拒否の詳細は `resident-timing.jsonl` と各ログを確認します。
+
+未実装が返った場合は安全停止し、失敗を記録します。担当実装でも物理引継ぎ、状態・通信期限、分離と展開、最後の新鮮な停止・ゴール観測を通過する必要があります。評価用の真値は担当コードへ渡しません。
+
+## 初期試作の記録
 
 ## 実装済みの範囲
 
