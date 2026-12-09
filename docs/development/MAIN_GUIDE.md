@@ -17,7 +17,7 @@ bash scripts/test-module.sh main
 /usr/bin/python3 tools/sim_trials/run.py --controller sdk --scenario crane --seed 27 --out /tmp/ino-main-01
 ```
 
-出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。実行後は履歴を選び、「PNG・CSV・結果・ログ」で `result.json`、`sensors.csv`、`events.csv`、ログを開く。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。全体の通し試験は現状Reference/Mockで、任意External Main接続とは混同しない。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Main試験」を選び「起動」。Liveの担当ベンチでは、同じROSドメインの別端末で `source scripts/sim-environment.sh` と `ino_sim_wait` を実行し、`bash scripts/run-module.sh main` で担当ビルドを起動する。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
+出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。実行後は履歴を選び、「PNG・CSV・結果・ログ」で `result.json`、`sensors.csv`、`events.csv`、ログを開く。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Main試験」を選び「起動」。Liveの担当ベンチでは、同じROSドメインの別端末で `source scripts/sim-environment.sh` と `ino_sim_wait` を実行し、`bash scripts/run-module.sh main` で担当ビルドを起動する。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
 
 ## 練習問題と再実行
 

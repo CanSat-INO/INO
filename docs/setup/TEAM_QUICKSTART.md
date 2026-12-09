@@ -4,6 +4,8 @@ WindowsはWSL2 / WSLg、Macは[Ubuntu仮想マシン](MAC_SETUP.md)、Linuxは�
 
 ## 利用する版を選ぶ
 
+先行開発を始める班員は[担当課題と開始SHAの手順](TEAM_START.md)を使用してください。以下はmainへの統合後の正式配布手順です。
+
 統合のコード基準は `861a1fce0bcb0e9381cf0538e4c00c1ef5479c2d`。SDKの.cpp分離、自動Stop&Go、Lab内の手動走行、通し試験と数値飛行の再生を含みます。班員は、**このガイドを含む版の配布SHA**を[班内告知](TEAM_ANNOUNCEMENT.md)で受け取り、そのコミットから担当ブランチを作ってください。配布SHAは資料PRのマージ後に班長が確定します。コード基準SHAは今回の動作確認の識別に使います。
 
 初めて導入する場合は、Ubuntu内で新しいフォルダを使います。以下の `配布SHA` を告知された完全なSHAに置き換えます。
@@ -53,7 +55,7 @@ git rev-parse HEAD
 
 ## 地上局・統合試験
 
-地上局は `ground_station/` を編集し、同フォルダーで `npm ci` と `npm run dev` を実行します。Node.jsは別途必要です。[仮想地上局の起動と結果](RELEASE_CHECKLIST.md#地上局)を参照してください。統合試験はLabの「Gazebo 通し試験」から標準フィールド・Reference Main・Mock Drive/Cameraを起動できます。[操作と結果](../../tools/module_test_lab/README_HYBRID_TRIAL_JA.md)を参照してください。既存の「仮想センサー単独（外部ROS接続）」も利用できます。Gazeboが使えないときは数値試験と保存済みCSVを使います。竹崎、通し試験へのExternal、実機と初期条件以外は未検証です。
+地上局は `ground_station/` を編集し、同フォルダーで `npm ci` と `npm run dev` を実行します。Node.jsは別途必要です。[仮想地上局の起動と結果](RELEASE_CHECKLIST.md#地上局)を参照してください。統合試験はLabの「Gazebo 通し試験」から標準フィールド・Reference Main・Mock Drive/Cameraを起動できます。[操作と結果](../../tools/module_test_lab/README_HYBRID_TRIAL_JA.md)を参照してください。既存の「仮想センサー単独（外部ROS接続）」も利用できます。Gazeboが使えないときは数値試験と保存済みCSVを使います。SDK MainとExternal Drive/Cameraの選択と結果確認は[担当CPPの接続手順](../../tools/hybrid_trials/README.md#担当cppを試す)を参照してください。
 
 プロジェクト作成・切替、実験保存、ZIP出力・取込みは[プロジェクトの使い方](../../tools/module_test_lab/README_PROJECTS_JA.md)と[ZIP共有](../../tools/module_test_lab/README_GIT_ZIP_JA.md)を参照。GitHub共有は画面の公開範囲・認証・明示同意を確認し、使えない場合はZIPで共有します。
 
@@ -70,7 +72,7 @@ CAN CIのPython 3.12はそのジョブで選んだバージョンです。Ubuntu
 
 ## Vision
 
-[仮想センサーベンチ](VIRTUAL_BENCH.md) を起動し、`/raw/left/image`、`/raw/right/image` と左右の `camera_info`、IMU、TF、Clockを利用します。Vision担当は自分の独立ROS 2ワークスペースの `src/` 以下でコードを作成・編集し、そのワークスペースで `colcon build`、`source install/setup.bash` の後にノードを起動します。ROSトピックの受信と出力画像・点群・ログを確認します。画像受信にはsensor-data QoSを使用します。校正、視差、点群、SLAMはVision担当が実装します。
+画像処理担当は [ino_vision 開発ガイド](../../ros2_ws/src/ino_vision/README.md) から開始します。Gazeboまたは保存bagで左右画像を入力し、同じ取得時刻の視差と点群を確認します。
 
 カメラ取り付けの比較はModule Test Labの「Gazebo カメラ試験」から設定できます。PR #71ではLyrical環境で3ケースが完走し、点群777・777・837点を保存、Gazeboなしの再生でROS購読側が777点を受信しました。その保存結果を用い、同じPCのUbuntu 26.04でLabの比較棒グラフとRVizの保存点群の再表示を目視確認しました。ライブ点群は利用者が目視確認済みです。時刻警告の原因と長時間安定性、別PCは未検証です。
 

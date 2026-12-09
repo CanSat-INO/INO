@@ -6,7 +6,7 @@ Driveは期限内の走行指令を検証し、仮想または実機の駆動に
 
 `DriveInputs.command` はoptionalで、`linear_mps` はm/s、`angular_radps` はrad/s。セッション・時刻・期限・順序を確認する。`settings.track_width_m` や速度上限は仮想機体値であり実機値とは限らない。`encoder` は `meta.valid` とoptionalを確認し、仮想履帯速度・積分量と実機エンコーダーの回転数・カウントを混同しない。`DriveOutputs.target_mps`、`motor_pwm`、`simulated_twist` はoptional、`diagnostic` は既定 `NotImplemented`。安全ゲートを通らない出力は使えない。
 
-実装順は入力・期限の検証→停止→仮想車体の左右速度→制限→エンコーダー→制御。最初の例は `!inputs.command` なら既定出力を返すガード。これだけで実機の停止やPIDを実装したことにはならない。実機ドライバーは別IO層へ置く。
+この開発候補は、ベンチの安全ゲートが受理した指令から時刻・期限・速度上限・トレッド幅を検査し、目標左右速度と仮想Twistを返します。モーターPWM・エンコーダー制御は今後の担当範囲です。最初の例は `!inputs.command` なら既定出力を返すガード。これだけで実機の停止やPIDを実装したことにはならない。実機ドライバーは別IO層へ置く。
 
 ## 試験・画面
 
@@ -16,7 +16,7 @@ Driveは期限内の走行指令を検証し、仮想または実機の駆動に
 bash scripts/test-module.sh drive
 ```
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。起動ログに出る `ROS_DOMAIN_ID` を別端末にも設定してから環境を読み込む。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。B1通し試験の任意External接続は未対応。
+Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。起動ログに出る `ROS_DOMAIN_ID` を別端末にも設定してから環境を読み込む。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
 
 ## 練習問題と再実行
 

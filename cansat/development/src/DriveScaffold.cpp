@@ -1,11 +1,45 @@
 #include "DriveScaffold.h"
+#include "DriveKinematics.h"
+#include "ino/safety.hpp"
 
 DriveOutputs DriveScaffold::update(const DriveInputs& inputs, float dt) {
-    // TODO: Drive担当: 指令の期限と状態を確認し、左右速度・制限・エンコーダー制御を担当する。
-    // 未実装の間は安全な既定出力を返す。
-    (void)inputs;
-    (void)dt;
-    return {};
+    DriveOutputs output{};
+    if (!inputs.command) return output;
+    // The transport provides a command accepted by its session and deployment gate.
+    const auto& command = *inputs.command;
+    const auto& header = command.header;
+    if (!command.enable || header.version != ino::protocol_version || !command.command_id
+        || !header.sequence || !header.session.mission_id || !header.session.sender_boot_id
+        || !header.session.receiver_boot_id) {
+        output.diagnostic = ino::Error::InvalidCommand;
+        return output;
+    }
+    if (inputs.now.domain != ino::ClockDomain::Monotonic
+        || command.valid_for_ms > ino::command_lifetime_ms
+        || !ino::isFresh(header.stamp, inputs.now, std::int64_t{command.valid_for_ms} * 1000000)) {
+        output.diagnostic = ino::Error::StaleCommand;
+        return output;
+    }
+    const auto& settings = inputs.settings;
+    const ino::VelocityLimits limits{settings.max_linear_mps.value_or(0),
+                                     settings.max_angular_radps.value_or(0)};
+    if (!std::isfinite(dt) || dt <= 0 || !limits.valid() || !settings.track_width_m) {
+        output.diagnostic = ino::Error::InvalidConfiguration;
+        return output;
+    }
+    if (!limits.allows(command.linear_mps, command.angular_radps)) {
+        output.diagnostic = ino::Error::InvalidCommand;
+        return output;
+    }
+    output.target_mps = ino::drive::trackSpeeds(command.linear_mps, command.angular_radps,
+                                                *settings.track_width_m);
+    if (!output.target_mps) {
+        output.diagnostic = ino::Error::InvalidConfiguration;
+        return output;
+    }
+    output.simulated_twist = std::array<double, 2>{command.linear_mps, command.angular_radps};
+    output.diagnostic = ino::Error::None;
+    return output;
 }
 
 ScaffoldResult DriveScaffold::configureMotorDriver() {

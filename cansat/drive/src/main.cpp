@@ -7,6 +7,7 @@ void setup() {
     Serial.begin(115200);
     DriveScaffold controller;
     const auto idle = controller.update(DriveInputs{}, 0.05f);
+    Serial.printf("Drive SDK fixture: diagnostic=%d\n", static_cast<int>(idle.diagnostic));
     const auto tracks = ino::drive::trackSpeeds(0.25, 0.5, 0.5);
     const bool idle_safe = !idle.motor_pwm
         || ((*idle.motor_pwm)[0] == 0.0 && (*idle.motor_pwm)[1] == 0.0);

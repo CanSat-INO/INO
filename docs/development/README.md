@@ -17,7 +17,7 @@ Main・Drive・Cameraは他担当の完成前にPC上で開発できる。標準
 
 `.h` はクラス・入力と出力の宣言や、tick間で残すメンバー変数を置く。`.cpp` は処理を書く。`update(inputs, dt)` は繰り返し呼ばれ、同じインスタンス内のメンバーは次の呼出しにも残る。`dt` は秒で、正・有限を確認してから使う。比較する時刻のClockDomainを一致させる。共有の `interfaces/include/ino/` やCAN/TWELITE/Wi-Fi仕様は担当だけで変更しない。必要な変更は関係者と相談する。
 
-SDKは各担当が実装する本番ひな形で、初期出力は `NotImplemented`。Exampleは接続確認用、Reference Missionは仮定に基づく参考処理、Test Doubleは評価器の検証用である。Mockは他担当の代替、Externalは外部の担当プログラムを接続する設定。試験が最後まで実行できても、判定の正確さや実機性能に合格したことにはならない。Ground Truthは評価用でMainの入力として使わない。標準の「Gazebo 通し試験」は **Reference Main＋Mock Drive/Camera** を使用します。担当CPPはここへ自動的に差し替わらないため、SDK数値試験または担当別ベンチで確認します。
+SDKは各担当が実装する本番ひな形で、初期出力は `NotImplemented`。Exampleは接続確認用、Reference Missionは仮定に基づく参考処理、Test Doubleは評価器の検証用である。Mockは他担当の代替、Externalは外部の担当プログラムを接続する設定。試験が最後まで実行できても、判定の正確さや実機性能に合格したことにはならない。Ground Truthは評価用でMainの入力として使わない。標準の「Gazebo 通し試験」は **Reference Main＋Mock Drive/Camera** を使用します。担当CPPはここへ自動的に差し替わらないため、SDK数値試験や担当別ベンチを使い、通し試験では[SDK Main・Externalを明示選択](../../tools/hybrid_trials/README.md#担当cppを試す)します。
 
 共通型・数値アルゴリズムはPCでも使えるC++に置く。ESP32やRP2350のGPIO・通信・時計・センサーはIO層に分け、ホストの共通コードへ実機専用ライブラリを直接持ち込まない。配線、単位、時刻、機器仕様は実機担当と確認し、未確定値を決め打ちしない。
 
