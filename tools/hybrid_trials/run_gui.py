@@ -1,5 +1,6 @@
 """Project-scoped GUI supervisor; numerical/physics logic stays in the runner."""
 import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -22,10 +23,10 @@ def main():
     p.add_argument('--progress-jsonl', action='store_true')
     p.add_argument('--field', choices=['standard'], default='standard')
     p.add_argument('--start-phase', choices=['power-on'], default='power-on')
-    p.add_argument('--controller', choices=['reference'], default='reference')
+    p.add_argument('--controller', choices=['reference', 'sdk'], default='reference')
     p.add_argument('--main', choices=['external'], default='external')
-    p.add_argument('--drive', choices=['mock'], default='mock')
-    p.add_argument('--camera', choices=['mock'], default='mock')
+    p.add_argument('--drive', choices=['mock', 'external'], default='mock')
+    p.add_argument('--camera', choices=['mock', 'external'], default='mock')
     for name, default in [('height-m', .5), ('lift-duration-s', 3.), ('wind-east-mps', 0.),
                           ('wind-north-mps', 0.), ('goal-east-m', .25), ('goal-north-m', 0.)]:
         p.add_argument('--' + name, type=float, default=default)
@@ -34,8 +35,9 @@ def main():
     if a.out.exists(): p.error('output already exists')
     settings = {k: getattr(a, k) for k in ('height_m', 'lift_duration_s', 'wind_east_mps',
                                             'wind_north_mps', 'goal_east_m', 'goal_north_m')}
-    inp = TrialInput('ino', 'crane', a.field, 'gazebo-hybrid', 'reference', 'nominal', a.seed, settings)
-    run = TrialRun(uuid4().hex, a.project_id, (inp,), versions=Versions(controller='reference', model='hybrid-prototype'))
+    inp = TrialInput('ino', 'crane', a.field, 'gazebo-hybrid', a.controller, 'nominal', a.seed,
+                     {**settings, 'drive': a.drive, 'camera': a.camera})
+    run = TrialRun(uuid4().hex, a.project_id, (inp,), versions=Versions(controller=a.controller, model='hybrid-prototype'))
     def emit(value):
         if a.out.is_dir():
             temp = a.out / (MANIFEST + '.tmp'); temp.write_text(value.to_json()); temp.replace(a.out / MANIFEST)
@@ -48,7 +50,8 @@ def main():
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
     cmd = ['bash', str(ROOT / 'tools/hybrid_trials/run_reference.sh'), '--out', str(a.out),
-           '--seed', str(a.seed)]
+           '--seed', str(a.seed), '--controller', a.controller,
+           '--drive', a.drive, '--camera', a.camera]
     if not a.headless:
         cmd.append('--gui')
     for key, value in settings.items(): cmd.extend(('--' + key.replace('_', '-'), str(value)))
@@ -73,8 +76,8 @@ def main():
                 os.killpg(child.pid, signal.SIGTERM); child.wait(timeout=10)
     a.out.mkdir(parents=True, exist_ok=True)
     paths = [('result', 'result.json'), ('events', 'module-events.jsonl'), ('truth', 'mission-truth.jsonl'),
-             ('settings', 'spec.json'), ('timing-summary', 'timing-summary.json'), ('resident-timing', 'resident-timing.jsonl'),
-             ('bench-clock', 'bench-clock.csv'), ('process-cpu', 'process-cpu.csv'), ('build-log', 'build.log'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log')]
+             ('settings', 'spec.json'), ('provenance', 'controller-build.json'), ('timing-summary', 'timing-summary.json'), ('resident-timing', 'resident-timing.jsonl'),
+             ('bench-clock', 'bench-clock.csv'), ('process-cpu', 'process-cpu.csv'), ('build-log', 'build.log'), ('gazebo-log', 'gazebo.log'), ('adapter-log', 'resident.log'), ('bench-log', 'bench.log'), ('drive-log', 'drive.log'), ('camera-log', 'camera.log')]
     for side in ('left.png', 'right.png'):
         paths.extend([('image', str(path.relative_to(a.out))) for path in sorted((a.out / 'ground').glob('*/' + side))])
     artifacts = tuple(Artifact(kind, path) for kind, path in paths if (a.out / path).is_file())
@@ -82,6 +85,11 @@ def main():
     except (OSError, ValueError): result = {}
     state = 'cancelled' if stop else 'completed' if child.returncode == 0 and result.get('status') == 'completed' else 'failed'
     reason = None if state == 'completed' else str(result.get('reason') or ('interrupted' if stop else f'runner exited ({child.returncode}); see {log_path}'))
+    try:
+        build = json.loads((a.out / 'controller-build.json').read_text())
+        run = replace(run, versions=replace(run.versions, code=build.get('commit')))
+    except (OSError, ValueError):
+        pass
     run = run.update(state, finished_trials=1 if state == 'completed' else 0, reason=reason, artifacts=artifacts)
     emit(run)
     return 0 if state == 'completed' else 130 if state == 'cancelled' else 1
