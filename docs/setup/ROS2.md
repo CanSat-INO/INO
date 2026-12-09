@@ -26,7 +26,7 @@ bash scripts/doctor.sh --ros-only
 bash tools/module_test_lab/launch_ino.sh
 ~~~
 
-診断が通ったら、Test Lab でステレオ映像・SLAM、短距離自律走行、降下・開傘を順に確認する。Lyrical のシミュレーション実動は未検証。
+診断が通ったら、[導入ガイド](TEAM_QUICKSTART.md#最初の試験と担当コード)を参考に Lab の「Gazebo 通し試験」を初期条件で実行する。Lyrical 環境での標準条件の確認結果は[配布チェックリスト](RELEASE_CHECKLIST.md#最小確認の結果)を参照する。
 
 ## ROSだけを導入する
 

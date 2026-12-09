@@ -10,15 +10,19 @@ Cameraは撮影要求と左右画像のID・状態を管理し、保持と受信
 
 ## 試験・画面
 
+[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh camera` を使います。`test-module.sh` はビルドも行います。
+
 ```bash
 bash scripts/test-module.sh camera
 ```
 
 Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Camera試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh camera`。詳細は[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)。`example` は疎通用、`template` は自分の実装。結果フォルダーの `module-events.jsonl` と左右画像でID・状態・Mock地上局の受信を確認する。Mock ACKは実機での保存保証ではない。カメラ取付設計の「Gazebo カメラ試験」と担当ロジック用ベンチ、B1通し試験の任意External未対応を区別する。
 
-## 練習問題
+## 練習問題と再実行
 
 1. **目的**: 要求なしを扱う。**編集**: `CameraScaffold.cpp`。**入力**: 空のrequest。**出力**: 未実装の既定出力。**試験**: `tests/camera_smoke.cpp` と `bash scripts/test-module.sh camera`。**完了条件**: 架空の撮影完了を返さない。
 2. **目的**: ペア照合。**編集**: 担当.cppと必要な担当.h。**入力**: ID一致、片側欠損、異ID、同じ要求の再送。**出力**: 状態・エラー。**試験**: 教材 `ino_training_examples` と担当テスト。**完了条件**: 正常・欠損・不一致・重複を区別できる。
 
 画像がない場合はMock Cameraの準備、保持容量、IDと期限、同じROSドメインを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
+
+編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh camera` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。

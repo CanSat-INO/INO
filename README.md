@@ -2,10 +2,12 @@
 
 機体コード、地上局、Test Lab、ROS 2/GazeboのシミュレーションをまとめたMonorepo。
 
+共有C++の編集先は [cansat/development](cansat/development/README.md) です。CMakeで単体試験・SDKを実行し、PlatformIOの `cansat/main`、`cansat/drive`、`cansat/camera` はESP32の入出力を担当します。Driveでは同じ計算ソースを両方からビルドします。ROS 2とGazeboは `ros2_ws/src` で担当します。Referenceは比較用処理、Mockは相手装置の代替です。
+
 ## 初めて使う人へ
 
 **[クローンから起動までのREADME](docs/setup/README.md)** を参照。
-**班内開発版 2026.12.04-rc1**。今回の実行版は main `ed8e00557cccc46ef6dccdeaa3b931c413157445`、資料更新はその後です。正式対象は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty、仮想ベンチはループバック限定Zenohです。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[Mac導入](docs/setup/MAC_SETUP.md) · [担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証と制約](docs/setup/RELEASE_CHECKLIST.md)
+**班内統合版**のコード基準は `861a1fce0bcb0e9381cf0538e4c00c1ef5479c2d` です。班員はこの資料を含む配布SHAから担当ブランチを作ります。標準環境は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenoh。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[導入と担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証・更新・旧版の再現](docs/setup/RELEASE_CHECKLIST.md)
 
 Ubuntu内でcloneし、このフォルダーで初回だけ実行する。
 
