@@ -1,5 +1,7 @@
 # 仮想センサーで担当コードを試す
 
+Gazeboの左右画像から視差・点群を試す場合は、[ino_vision 開発ガイド](../../ros2_ws/src/ino_vision/README.md)を参照。記録bagからも再現できます。
+
 正式環境は Ubuntu 26.04 / ROS 2 Lyrical Luth / Gazebo Jetty。最初に [初回セットアップ](README.md) を行う。
 
 ## Test Lab
