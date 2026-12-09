@@ -21,10 +21,21 @@ struct MainOutputs {
     ino::Error diagnostic{ino::Error::NotImplemented};
 };
 
+// Values usable in the current control cycle. Missing readings stay empty.
+struct MainSensorReadings {
+    std::optional<ino::Vec3> acceleration_mps2, angular_velocity_radps;
+    std::optional<double> pressure_pa;
+    std::optional<ino::Geographic> position;
+};
+
 class MainScaffold {
+    MainSensorReadings readings_;
+
 public:
     MainOutputs update(const MainInputs& inputs, float dt);
 
+    const MainSensorReadings& sensorReadings() const { return readings_; }
+    void sampleSensors(const ino::SensorSnapshot& sensors);
     ScaffoldResult sampleSensors();
     ScaffoldResult calibrate();
     ScaffoldResult assessSensorQuality();

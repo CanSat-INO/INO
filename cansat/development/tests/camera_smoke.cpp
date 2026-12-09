@@ -8,6 +8,13 @@ static_assert(std::is_same_v<
     decltype(std::declval<CameraScaffold&>().update(std::declval<const CameraInputs&>(), 0.05f)),
     CameraOutputs>);
 
+class FixtureFrame final : public ino::ImageResource {
+public:
+    std::optional<std::vector<std::uint8_t>> readEncoded() const override {
+        return std::vector<std::uint8_t>{1, 2, 3};
+    }
+};
+
 int main() {
     CameraScaffold controller;
     CameraInputs inputs{};
@@ -36,5 +43,13 @@ int main() {
         std::cerr << "Left image alone reported stereo acquisition or delivery\n";
         return 1;
     }
+    auto& frame = (*inputs.pair)[0];
+    frame.resource = std::make_shared<FixtureFrame>();
+    frame.metadata.size_bytes = 3;
+    const auto bytes = inputs.readFrame(ino::ImageSide::Left);
+    if (!bytes || *bytes != std::vector<std::uint8_t>{1, 2, 3}
+        || inputs.readFrame(ino::ImageSide::Right)) return 1;
+    frame.metadata.size_bytes = 4;
+    if (inputs.readFrame(ino::ImageSide::Left)) return 1;
     return 0;
 }

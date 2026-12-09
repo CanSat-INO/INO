@@ -70,15 +70,18 @@ class ProjectDashboard(QWidget):
             ('地上局：仮想センサー', '自律走行・降下・SIL'),
             ('統合試験：仮想通信', 'Main・CAM・Drive 仮想通信検証（v18）'),
         )
+        test_button = QPushButton('担当コードをビルド・試験')
+        test_button.clicked.connect(self.open_module_tests)
+        role_grid.addWidget(test_button, 0, 0, 1, 2)
         for index, (label, target) in enumerate(role_entries):
             button = QPushButton(label)
             button.setObjectName(f'projectRole{index + 1}')
             button.setToolTip('担当別ガイドの手順と併せて使用します: docs/setup/TEAM_QUICKSTART.md')
             button.clicked.connect(lambda checked=False, name=target: host.navigation.open_named_tab(name))
-            role_grid.addWidget(button, index // 2, index % 2)
+            role_grid.addWidget(button, 1 + index // 2, index % 2)
         hint = QLabel('編集ファイル・起動方法・結果の見方は docs/setup/TEAM_QUICKSTART.md を参照してください。')
         hint.setWordWrap(True)
-        role_grid.addWidget(hint, 3, 0, 1, 2)
+        role_grid.addWidget(hint, 4, 0, 1, 2)
         root.addWidget(roles)
         groups = (
             ('センサー・解析', (('センサーCSV解析', 'センサー実験・ログ解析'),)),
@@ -161,6 +164,12 @@ class ProjectDashboard(QWidget):
         self.refresh()
         self._reflow_route_cards()
         self._reflow_workspace_actions()
+
+    def open_module_tests(self):
+        from module_test_dialog import ModuleTestDialog
+        dialog = ModuleTestDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     @staticmethod
     def route_column_count(width):

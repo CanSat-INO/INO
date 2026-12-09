@@ -7,7 +7,7 @@ Main・Drive・Cameraは他担当の完成前にPC上で開発できる。標準
 [配布SHAから作った担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で作業します。既存の担当コードがある場合は別の作業ツリーを用意し、元の差分と実験データを残してください。リポジトリ直下で `git status --short --branch` と `git rev-parse HEAD` を記録します。
 
 1. 下の表から自分のCPPを開き、ガイドの該当段階に沿って担当テストと処理を更新します。保持状態や宣言が必要なときだけ担当ヘッダーを変更します。
-2. `bash scripts/test-module.sh main` を実行します。Drive・Cameraでは引数を変更します。このコマンドはビルドとCTestを行います。ビルドだけが必要なら `bash scripts/build-module.sh main` を使います。
+2. ホームの「担当コードをビルド・試験」で担当を選び「ビルドしてPC試験を実行」を押します。端末からは `bash scripts/test-module.sh main`（Drive・Cameraでは引数を変更）も使えます。このコマンドはビルドとCTestを行います。ビルドだけが必要なら `bash scripts/build-module.sh main` を使います。
 3. 担当別ベンチで `run-module.sh` を使う場合は、再ビルド済みの実行ファイルを起動します。**run-module.shは再ビルドしません。** 編集後は一度停止し、手順2に戻り、別の実行結果として再試験します。
 4. 期待結果と実際のログ、使用SHA、未確定事項をまとめ、担当ブランチからPRを作ります。mainへ直接pushしません。
 
