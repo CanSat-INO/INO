@@ -3,8 +3,12 @@
 ## 標準条件で開始する
 
 1. [配布SHAのLab](../../docs/setup/TEAM_QUICKSTART.md)を起動し、プロジェクトを開きます。「Gazebo 通し試験」で初期値を使います。標準Gazebo、電源投入から、INØクレーン、放出高度0.5 m、上昇3秒、無風、Seed 27、ゴール東0.25 m、北0 mです。数値は仮想試験用です。
-2. 「Gazebo を表示」にチェックし、「実行」を押します。外すとヘッドレスです。標準構成は **Reference Main＋Mock Drive/Camera** です。担当CPPを使う場合はMain ControllerをSDK Mainに、モジュールごとにDrive・CameraをExternalに切り替えます。接続先は同じチェックアウトの担当CPPです。Referenceは東向き直進用です。
+2. 「Gazebo を表示」にチェックし、「実行」を押します。外すとヘッドレスです。標準構成は **Reference Main＋Mock Drive/Camera** です。Referenceは東向き直進用です。竹崎フィールドはこの画面の対象外です。
 3. 正常時は待機からクレーン上昇・降下、地上フェーズへ進み、「完了 · 完了 1/1」が表示されます。独立した真値で停止とゴール位置を確認して完了します。3秒の実時間期限内に、終了受付時の時計と最後の受信済み観測より新しい、停止・ゴール内の観測が必要です。Mainには評価用真値を渡しません。途中で止める場合は「停止」を押して、中断・ログ保存を待ちます。
+
+## 担当CPPで実行する
+
+Mainを試すには「Main Controller」で「SDK Main（担当CPP）」を選びます。Drive・Cameraを試す場合は各欄で「External（担当CPP）」を選びます。選択した担当CPPは同じ作業ツリーから実行時にビルドされます。実行環境はUbuntu 26.04、ROS 2 Lyrical、Gazebo Jetty、Zenohです。[担当別の接続手順とビルド記録](../hybrid_trials/README.md#担当cppを試す)
 
 ## 結果を開く、空中の軌跡を見る
 
@@ -15,5 +19,3 @@
 ## 動かない場合
 
 ステータスの停止フェーズと失敗理由、保存先を確認し、履歴から `build.log`、`gazebo.log`、`bench.log`、`resident.log`、`timing-summary.json` を開きます。起動直後の失敗では実行フォルダの親の `hybrid-launch.log` も確認します。Gazebo表示が開かない場合は[診断ガイド](../../docs/setup/TROUBLESHOOTING.md)を参照し、必要に応じてヘッドレスか「高速数値試験」を使います。実測結果と確認した環境は[配布チェックリスト](../../docs/setup/RELEASE_CHECKLIST.md)に記録します。
-
-実行環境はUbuntu 26.04、ROS 2 Lyrical、Gazebo Jetty、Zenohです。ビルド記録と担当別の接続手順は[担当CPPを試す](../hybrid_trials/README.md#担当cppを試す)を参照してください。
