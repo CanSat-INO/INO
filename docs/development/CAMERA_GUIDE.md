@@ -1,28 +1,19 @@
-# Camera担当ガイド
+# Camera担当 — 基板1枚で左右を順に撮影する
 
-## 責任と編集場所
+撮影要求が1件届いたら、機体を停止した状態で **左を選択して撮影 → 右に切り替えて撮影** します。左右には同じ撮影IDと、それぞれの取得時刻を記録します。左右画像から距離を求める部分は画像処理担当に引き渡します。[最初の環境準備とPC試験](../setup/TEAM_START.md)
 
-Cameraは撮影要求と左右画像のID・状態を管理し、保持と受信確認を扱う。実装は `cansat/development/src/CameraScaffold.cpp` の `CameraScaffold::update()`、宣言と保持状態は `cansat/development/include/CameraScaffold.h`。`.h` は宣言、`.cpp` は処理、`update` は繰り返し呼ばれる。進行中ID・重複対策はメンバーに保持し、`dt` は秒・正かつ有限で扱う。共有の `interfaces/include/ino/` と通信仕様を無断変更しない。
+## 実機が届く前
 
-`CameraInputs.request` はoptionalの `CaptureRequest`（capture_id、timeout_ms）、`pair` はoptionalの左右 `ImageHandle`、`status` は有効性・空き数・受信状態。各 `metadata` はID、左右、取得Stamp、幅・高さ・形式・サイズなどを含み、`resource` は画像アクセス用。期限・ID・左右の一致、画像欠損、重複を確認する。`CameraOutputs.result` と `diagnostic` が応答で、初期 `diagnostic` は `NotImplemented`。画像の保持や送信完了は受信ACKと区別する。
+1. **画像1枚を読めるか試す。** [camera_smoke.cpp](../../cansat/development/tests/camera_smoke.cpp) の `main()` に、テスト画像1枚と空データのケースを追加します。仮想入力の画像データは `inputs.readFrame(ino::ImageSide::Left)`（右は `Right`）で読み出せます。幅・高さ・バイト数を記録し、空データで取得完了にならないことを検査します。ホームの「担当コードをビルド・試験」→「Camera」→「ビルドしてPC試験を実行」で確認します。
+2. **左右を順に撮る様子を見る。** ホームの「Camera：カメラ試験」→「試験条件」→「基本条件」で、①撮影方式を **停止後順次** にし、②「自動走行・撮影を開始」を押します。「結果・点群」から保存先を開き、左右画像と `capture-motion.csv` の取得時刻を見比べます。これはGazeboで時間差を作る試験です。実際の切替回路は基板が届いてから確認します。[カメラ試験の詳細](../../tools/module_test_lab/README_CAMERA_SIM_JA.md)
 
-実装順は要求の検証→ID管理→左右照合→保持→受信確認と解放。最初の小さな例は `!inputs.request` のとき既定出力を返すガード。長時間のI/Oをupdate内に直接詰め込まず、実カメラやWi-FiドライバーはIO層へ分離する。
+   ![Gazeboカメラ試験の撮影方式で停止後順次を選び、自動走行・撮影を開始する](../setup/images/camera-switch.png)
 
-## 試験・画面
+3. **左右1組を照合する。** [CameraScaffold.cpp](../../cansat/development/src/CameraScaffold.cpp) の `CameraScaffold::update` が担当の入口です。[CameraInputs](../../cansat/development/include/CameraScaffold.h) の `request` で受けた撮影IDを保持し、後の呼び出しで `pair` が届いたら、左右の識別・撮影ID・ペアIDを確認します。正しい組だけが `Held`（保持中）になり、片側欠損・ID違いでは完了しない試験を追加します。担当ベンチの同期ペアはID照合に使えます。順次撮影の時間差は手順2で調べます。
+4. **地上局と画像の寿命を決める。** 撮影IDを1件選び、要求→左右保持→転送→地上局保存→保存応答→解放を両担当で追います。片側欠損なら再撮影、応答欠落なら保持した画像を再送する例を作ります。[地上局の担当範囲](../../ground_station/INO_DEVELOPMENT.md)
 
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh camera` を使います。`test-module.sh` はビルドも行います。
+## 実機が届いた後
 
-```bash
-bash scripts/test-module.sh camera
-```
+[基板側のmain.cpp](../../cansat/camera/src/main.cpp) の `setup()` で選定したカメラと切替回路を初期化します。最初は左だけを撮ってPCで開き、次に右だけを確認します。両方が撮れたら、`loop()` から1件の要求で「左選択→取得・保持→右選択→取得・保持」を進めます。右へ切り替えても左画像が上書きされないこと、片側失敗時に正常ペアを返さないことを試します。
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Camera試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh camera`。詳細は[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)。`example` は疎通用、`template` は自分の実装。結果フォルダーの `module-events.jsonl` と左右画像でID・状態・Mock地上局の受信を確認する。Mock ACKは実機での保存保証ではない。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
-
-## 練習問題と再実行
-
-1. **目的**: 要求なしを扱う。**編集**: `CameraScaffold.cpp`。**入力**: 空のrequest。**出力**: 未実装の既定出力。**試験**: `tests/camera_smoke.cpp` と `bash scripts/test-module.sh camera`。**完了条件**: 架空の撮影完了を返さない。
-2. **目的**: ペア照合。**編集**: 担当.cppと必要な担当.h。**入力**: ID一致、片側欠損、異ID、同じ要求の再送。**出力**: 状態・エラー。**試験**: 教材 `ino_training_examples` と担当テスト。**完了条件**: 正常・欠損・不一致・重複を区別できる。
-
-画像がない場合はMock Cameraの準備、保持容量、IDと期限、同じROSドメインを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
-
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh camera` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+左右の実測時刻差、切替後に画像が安定するまでの時間、再送時に保存した左右が元の画像と一致するかを記録します。型番・切替ピンはハード班と、許容できる時刻差は画像処理担当と決めます。

@@ -1,29 +1,18 @@
-# Main担当ガイド
+# Main担当 — センサーから機体の状態を判断する
 
-## 責任と編集場所
+Mainは「落下したか」「着地したか」を判断し、DriveやCameraに要求を渡す担当です。[最初の環境準備とPC試験](../setup/TEAM_START.md)
 
-Mainはセンサー入力からミッション状態を判断し、展開・走行・撮影・停止を要求する。まず `cansat/development/src/MainScaffold.cpp` の `MainScaffold::update()` を編集する。入力・出力の宣言と、呼出し間で保持する状態は `cansat/development/include/MainScaffold.h`。`.h` は宣言、`.cpp` は処理本体で、`update` は毎tick呼ばれる。`dt` は秒で、無効値や異常に大きい間隔を考慮する。Mainのメンバーに状態を持たせ、呼出しごとのローカル変数だけに頼らない。共有する `interfaces/include/ino/` は勝手に編集しない。
+## 実機が届く前
 
-`MainInputs.sensors` はIMU（m/s²、rad/s）、GNSS（緯度経度deg、楕円体高m）、気圧Paなど。`meta.valid`、optional値、`received_monotonic_ns`、ClockDomainを確認し、未取得や期限切れを正常値とみなさない。`drive`・`camera` の `valid` も同様。`goal` はoptional。`MainOutputs` は `state`、`deploy`、`drive`、`capture`、`stop_request`、`diagnostic`。`inputs.makeDriveCommand` はセッション情報を含むが、別途安全ゲートが期限・順序・許可を検証する。Ground Truthや仮想確認フラグで本人の落下・着地判定を代替しない。
+1. **まず入力を見る。** ホームの「Main：高速数値試験」で① Controllerを「SDK（担当者用）」、②シナリオを `crane`（通常降下）にして③「試験開始」。終了後、「PNG・CSV・結果・ログ」で `timeseries.png` と `sensors.csv` を開きます。次に `no-release`（放出なし）で同じ操作をします。初期の担当コードでは両方とも判定なしです。
 
-実装順は入力の検証→状態遷移→停止→落下・着地→展開→航法・撮影。最初の小さな例は、無効IMUで既定の `MainOutputs{}` を返し、それ以外でもまだ走行を出さないガードである。これは導入例であり完成した判定ではない。運用前は[安全条件](../setup/INO_SDK.md)を確認する。
+   ![高速数値試験でSDK、シナリオ、試験開始の順に選ぶ](../setup/images/main-run.png)
 
-## 試験・画面
+2. **落下開始を判定する。** [MainScaffold.cpp](../../cansat/development/src/MainScaffold.cpp) の `MainScaffold::update` を開きます。ひな型が毎回 `sampleSensors(inputs.sensors)` を呼び、使える3軸加速度・角速度・気圧・GNSS位置を `readings_` に入れます。たとえば `readings_.pressure_pa` が空なら、その回の気圧は使えません。この呼び出しの直後が担当処理の入口です。前回から保持する判定状態は [MainScaffold.h](../../cansat/development/include/MainScaffold.h) に置きます。
+3. **試験を追加する。** [main_smoke.cpp](../../cansat/development/tests/main_smoke.cpp) の `main()` で、同じcontrollerに待機→降下の入力を順に渡します。どこで `MissionState::Descent` に入るかを検査し、GUIの担当試験で「Main」を実行します。手順1も繰り返し、通常降下の初検知時刻と放出なしの誤検知の有無をPRに載せます。
+4. **着地判定に進む。** 降下中→接地の候補→静止を追います。シナリオを `soft-landing`（弱い衝撃）、`no-contact`（接地なし）、`sensor-faults`（センサー異常）に替え、`events.csv` と `result.json` で早すぎる判定・見逃しを確認します。正解時刻は採点に使います。判定の開発中は分離・展開・走行を要求しません。[数値試験の結果の読み方](../../tools/sim_trials/README.md)
+5. **他担当とつなぐ。** [Gazebo通し試験](../../tools/hybrid_trials/README.md#担当cppを試す)でSDK Mainを選び、最初は相手をMock（模擬装置）にします。再起動・確認情報の欠損も試し、放出・着地・展開の確認がそろうまで走行要求が出ないことを調べます。
 
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh main` を使います。`test-module.sh` はビルドも行います。
+## 実機が届いた後
 
-```bash
-bash scripts/test-module.sh main
-/usr/bin/python3 tools/sim_trials/run.py --controller sdk --scenario crane --seed 27 --out /tmp/ino-main-01
-```
-
-出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。実行後は履歴を選び、「PNG・CSV・結果・ログ」で `result.json`、`sensors.csv`、`events.csv`、ログを開く。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Main試験」を選び「起動」。Liveの担当ベンチでは、同じROSドメインの別端末で `source scripts/sim-environment.sh` と `ino_sim_wait` を実行し、`bash scripts/run-module.sh main` で担当ビルドを起動する。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
-
-## 練習問題と再実行
-
-1. **目的**: 無効入力を拒否。**編集**: `MainScaffold.cpp`。**入力**: `sensors.imu.meta.valid=false`。**出力**: 走行無効・展開なし。**試験**: `tests/main_smoke.cpp` に追加し `bash scripts/test-module.sh main`。**完了条件**: 有効/無効の両ケースを明示して失敗なく実行。
-2. **目的**: 状態を保持する練習。**編集**: `.h`に担当用状態、`.cpp`に更新処理。**入力**: 同一Controllerへの複数tick、`dt`秒。**出力**: 定義した状態遷移。**試験**: 複数回updateを呼び結果を検査。**完了条件**: 再生成前は保持され、再生成後は初期状態。基準時間は班で合意するまで仮値。
-
-`undefined reference` はcppがリンクされているか、古い結果なら再ビルドしたか確認。Gitのブランチ・PR、IO分離、共通型の注意は[共通手順](README.md)、教材のテストと結果列は[試験ガイド](TESTING_GUIDE.md)。
-
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh main` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+[基板側のmain.cpp](../../cansat/main/src/main.cpp) の `setup()` で実センサーを準備し、`loop()` で値・単位・取得時刻・有効性を記録します。実測ログをPCで再生し、機体を静置したときの値、取り付け方向、欠損時の判定を確認します。計測結果をもとに閾値を班で決め、機構の実状態を再確認してから他担当との結合試験に進みます。

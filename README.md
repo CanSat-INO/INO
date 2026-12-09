@@ -1,12 +1,11 @@
 # CanSat INØ
 
-機体コード、地上局、Test Lab、ROS 2/GazeboのシミュレーションをまとめたMonorepo。
+CanSat INØの機体プログラム、地上局、PCで機体を試すTest Labをまとめたリポジトリです。
 
-共有C++の編集先は [cansat/development](cansat/development/README.md) です。CMakeで単体試験・SDKを実行し、PlatformIOの `cansat/main`、`cansat/drive`、`cansat/camera` はESP32の入出力を担当します。3担当とも同じScaffold.cppをPCとESP32-S3向けにビルドします。ROS 2とGazeboは `ros2_ws/src` で担当します。Referenceは比較用処理、Mockは相手装置の代替です。
 
 ## 班員が開発を始める
 
-[最初の担当PRを出す](docs/setup/TEAM_START.md) — 担当ごとの編集先、PCで試すコマンド、提出例をこのページにまとめています。班長は[班内向け開発指示](docs/setup/TEAM_ANNOUNCEMENT.md)を共有できます。
+初めての人は[班員の開発スタートガイド](docs/setup/TEAM_START.md)へ。環境の導入、班のプロジェクトへの参加、担当コードの試験を画面写真で案内します。担当が決まっている人は、[Main](docs/development/MAIN_GUIDE.md)・[Drive](docs/development/DRIVE_GUIDE.md)・[Camera](docs/development/CAMERA_GUIDE.md)で、最初のPRから結合試験までの編集箇所と確認方法を追えます。班長は[班内向け開発指示](docs/setup/TEAM_ANNOUNCEMENT.md)を共有できます。
 
 ## 初めて使う人へ
 

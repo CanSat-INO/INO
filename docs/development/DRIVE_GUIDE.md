@@ -1,28 +1,15 @@
-# Drive担当ガイド
+# Drive担当 — 直進・旋回・停止を扱う
 
-## 責任と編集場所
+Drive（走行担当）は、Mainの指令を左右の目標速度に変換し、指令が切れたら自分で停止します。[最初の環境準備とPC試験](../setup/TEAM_START.md)
 
-Driveは期限内の走行指令を検証し、仮想または実機の駆動に必要な出力を計算する。実装は `cansat/development/src/DriveScaffold.cpp` の `DriveScaffold::update()`、宣言と保持状態は `cansat/development/include/DriveScaffold.h`。`.h` は宣言、`.cpp` は処理、`update` は繰り返し呼ばれる。左右制御の状態はメンバーで保持し、`dt` は秒・正かつ有限で扱う。共有の `interfaces/include/ino/` や通信仕様は関係者と相談せず変更しない。
+## 実機が届く前
 
-`DriveInputs.command` はoptionalで、`linear_mps` はm/s、`angular_radps` はrad/s。セッション・時刻・期限・順序を確認する。`settings.track_width_m` や速度上限は仮想機体値であり実機値とは限らない。`encoder` は `meta.valid` とoptionalを確認し、仮想履帯速度・積分量と実機エンコーダーの回転数・カウントを混同しない。`DriveOutputs.target_mps`、`motor_pwm`、`simulated_twist` はoptional、`diagnostic` は既定 `NotImplemented`。安全ゲートを通らない出力は使えない。
+1. **直進してから指令を切る。** [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) の `main()` を開きます。`idle` は指令なし、`forward` は直進、`expired` は指令が期限に達した例です。同じcontrollerで、直進の次に `inputs.command.reset()` してもう一度 `update` を呼ぶ試験を加えます。既存の期限切れ試験にも指令が入るようにします。
+2. **GUIで結果を見る。** ホームの「担当コードをビルド・試験」→「Drive」→「ビルドしてPC試験を実行」。直進0.25 m/sで左右とも0.25 m/s、欠損後は駆動目標が残らず、モーターへの出力 `motor_pwm` が空であることを試験で確かめます。[押す場所の画像](../setup/TEAM_START.md#4-担当コードをguiで試す編集のたびに)
+3. **異常な指令を試す。** [DriveScaffold.cpp](../../cansat/development/src/DriveScaffold.cpp) の `DriveScaffold::update` が処理の入口です。期限ちょうどでは `StaleCommand`、速度上限超過では `InvalidCommand` になることを、同じテストに1ケースずつ加えます。ベンチから渡る仮想エンコーダーは [DriveInputs.encoder](../../cansat/development/include/DriveScaffold.h) で確認できます。
+4. **旋回を試す。** [DriveKinematics.cpp](../../cansat/development/src/DriveKinematics.cpp) の `trackSpeeds` に仮の幅0.50 m・並進0.25 m/s・左旋回0.50 rad/sを与えた例では、左0.125、右0.375 m/sです。[既存の計算試験](../../cansat/development/tests/drive_kinematics.cpp)を参考に、同じ指令を `update` に通した結果も調べます。
 
-この開発候補は、ベンチの安全ゲートが受理した指令から時刻・期限・速度上限・トレッド幅を検査し、目標左右速度と仮想Twistを返します。モーターPWM・エンコーダー制御は今後の担当範囲です。最初の例は `!inputs.command` なら既定出力を返すガード。これだけで実機の停止やPIDを実装したことにはならない。実機ドライバーは別IO層へ置く。
+## 実機が届いた後
 
-## 試験・画面
-
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh drive` を使います。`test-module.sh` はビルドも行います。
-
-```bash
-bash scripts/test-module.sh drive
-```
-
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。起動ログに出る `ROS_DOMAIN_ID` を別端末にも設定してから環境を読み込む。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
-
-## 練習問題と再実行
-
-1. **目的**: 指令欠損時の安全な既定出力。**編集**: `DriveScaffold.cpp`。**入力**: 空の `command`。**出力**: 駆動対象なし。**試験**: `tests/drive_smoke.cpp`、`bash scripts/test-module.sh drive`。**完了条件**: 欠損時に有効な駆動出力が生成されない。
-2. **目的**: 仮の左右速度を計算し制限する。**編集**: 担当.cppと必要な担当.h。**入力**: 仮のv、ω、幅、上限。**出力**: 左右速度。**試験**: 教材の `ino_training_examples` と担当テストで直進・旋回・上限・期限切れを比較。**完了条件**: 仮定と単位を記録し、異常入力で停止。数値は実機値にしない。
-
-出力が動かない場合はビルド後の再起動、同じROSドメイン、期限・セッション・展開ゲートを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
-
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh drive` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+1. ハード班とモータードライバーの型番、ピン、停止出力、展開完了の確認方法を合わせます。[基板側のmain.cpp](../../cansat/drive/src/main.cpp) の `setup()` に初期化、`loop()` に指令の受信と周期ごとの出力反映をつなぎます。
+2. まずモーターを駆動せず、指令欠損・期限切れ・再起動で直前の出力が残らないことを観測します。実機試験の許可条件がそろったら停止→直進→旋回を試します。左右の向き、目標と実測の速度、指令途絶から停止までの時間を記録します。
