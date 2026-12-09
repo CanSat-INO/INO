@@ -6,12 +6,12 @@
 
 ## 班員が開発を始める
 
-[今日の担当課題・開始SHAの使い方・提出物](docs/setup/TEAM_START.md)。先行開発版で各自のブランチを作り、担当の入出力を一件ずつ確認します。
+[最初の担当PRを出す](docs/setup/TEAM_START.md) — 担当ごとの編集先、PCで試すコマンド、提出例をこのページにまとめています。班長は[班内向け開発指示](docs/setup/TEAM_ANNOUNCEMENT.md)を共有できます。
 
 ## 初めて使う人へ
 
 **[クローンから起動までのREADME](docs/setup/README.md)** を参照。
-**班内統合版**のコード基準は `861a1fce0bcb0e9381cf0538e4c00c1ef5479c2d` です。班員はこの資料を含む配布SHAから担当ブランチを作ります。標準環境は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenoh。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[導入と担当別入口](docs/setup/TEAM_QUICKSTART.md) · [検証・更新・旧版の再現](docs/setup/RELEASE_CHECKLIST.md)
+Gazeboの標準環境は Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty / Zenoh。WindowsはWSL2 + WSLg、MacはUbuntu仮想マシン、LinuxはUbuntu直接導入を使います。[フル構成の導入](docs/setup/TEAM_QUICKSTART.md) · [配布版の検証・更新・旧版の再現](docs/setup/RELEASE_CHECKLIST.md)
 
 Ubuntu内でcloneし、このフォルダーで初回だけ実行する。
 
