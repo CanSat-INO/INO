@@ -1,29 +1,36 @@
-# Main担当ガイド
+# Main担当の開発手順
 
-## 責任と編集場所
+Mainはセンサーの時系列から「いま機体はどの状態か」を判断し、DriveやCameraへ要求を出します。最初に作るのは落下検知です。PCの数値試験なら、他担当の完成を待たずに、同じ降下を何度でも比較できます。[ブランチと環境の準備](../setup/TEAM_START.md)
 
-Mainはセンサー入力からミッション状態を判断し、展開・走行・撮影・停止を要求する。まず `cansat/development/src/MainScaffold.cpp` の `MainScaffold::update()` を編集する。入力・出力の宣言と、呼出し間で保持する状態は `cansat/development/include/MainScaffold.h`。`.h` は宣言、`.cpp` は処理本体で、`update` は毎tick呼ばれる。`dt` は秒で、無効値や異常に大きい間隔を考慮する。Mainのメンバーに状態を持たせ、呼出しごとのローカル変数だけに頼らない。共有する `interfaces/include/ino/` は勝手に編集しない。
+## 1. 編集前に、通常降下と放出なしを比べる
 
-`MainInputs.sensors` はIMU（m/s²、rad/s）、GNSS（緯度経度deg、楕円体高m）、気圧Paなど。`meta.valid`、optional値、`received_monotonic_ns`、ClockDomainを確認し、未取得や期限切れを正常値とみなさない。`drive`・`camera` の `valid` も同様。`goal` はoptional。`MainOutputs` は `state`、`deploy`、`drive`、`capture`、`stop_request`、`diagnostic`。`inputs.makeDriveCommand` はセッション情報を含むが、別途安全ゲートが期限・順序・許可を検証する。Ground Truthや仮想確認フラグで本人の落下・着地判定を代替しない。
-
-実装順は入力の検証→状態遷移→停止→落下・着地→展開→航法・撮影。最初の小さな例は、無効IMUで既定の `MainOutputs{}` を返し、それ以外でもまだ走行を出さないガードである。これは導入例であり完成した判定ではない。運用前は[安全条件](../setup/INO_SDK.md)を確認する。
-
-## 試験・画面
-
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh main` を使います。`test-module.sh` はビルドも行います。
+リポジトリ直下で実行します。各実行の保存先は端末に表示されます。
 
 ```bash
 bash scripts/test-module.sh main
-/usr/bin/python3 tools/sim_trials/run.py --controller sdk --scenario crane --seed 27 --out /tmp/ino-main-01
+bash scripts/simulate-main.sh crane
+bash scripts/simulate-main.sh no-release
 ```
 
-出力先は毎回新規にする。Labは「高速数値試験」→「Controller」で「SDK（担当者用）」→「シナリオ」で `crane` →「試験開始」。実行後は履歴を選び、「PNG・CSV・結果・ログ」で `result.json`、`sensors.csv`、`events.csv`、ログを開く。Exampleは疎通のみ、Referenceは参考、SDKが自分のコード。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。担当ベンチは「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Main試験」を選び「起動」。Liveの担当ベンチでは、同じROSドメインの別端末で `source scripts/sim-environment.sh` と `ino_sim_wait` を実行し、`bash scripts/run-module.sh main` で担当ビルドを起動する。CLIの実行・保存先と判定の読み方は[試験ガイド](TESTING_GUIDE.md)。
+`timeseries.png` で地上待機・上昇・降下の違いをつかみ、`sensors.csv` でその時点に実際に渡ったIMU・気圧の値と有効性を読みます。初期の担当コードでは両ケースとも判定なしです。シミュレーターの正解時刻は結果との照合に使います。[センサー列と正解時刻の読み方](../../tools/sim_trials/README.md)
 
-## 練習問題と再実行
+## 2. 落下開始を検知する（最初のPR）
 
-1. **目的**: 無効入力を拒否。**編集**: `MainScaffold.cpp`。**入力**: `sensors.imu.meta.valid=false`。**出力**: 走行無効・展開なし。**試験**: `tests/main_smoke.cpp` に追加し `bash scripts/test-module.sh main`。**完了条件**: 有効/無効の両ケースを明示して失敗なく実行。
-2. **目的**: 状態を保持する練習。**編集**: `.h`に担当用状態、`.cpp`に更新処理。**入力**: 同一Controllerへの複数tick、`dt`秒。**出力**: 定義した状態遷移。**試験**: 複数回updateを呼び結果を検査。**完了条件**: 再生成前は保持され、再生成後は初期状態。基準時間は班で合意するまで仮値。
+1. [MainScaffold.h](../../cansat/development/include/MainScaffold.h) の `MainInputs` と `MainOutputs` を開きます。入力は `sensors.imu`、`sensors.barometer`、現在時刻など、出力は `state`、`diagnostic`、各要求です。呼出しをまたぐ状態や観測履歴は `MainScaffold` のメンバーに置けます。
+2. [main_smoke.cpp](../../cansat/development/tests/main_smoke.cpp) の `main()` に、同じcontrollerへ待機中→降下中の入力を順に渡すケースを追加します。期待するtickで `state == ino::MissionState::Descent`、放出なしでは降下扱いしないことを検査します。既存の古い無効GNSSの試験も残します。
+3. [MainScaffold.cpp](../../cansat/development/src/MainScaffold.cpp) の `MainScaffold::update` に判定をつなぎます。IMUの各軸は空値を取り、気圧は過去の数値が残るので、先に各センサーの `meta.valid` を確認します。使用した入力・単位・判定を継続する条件を記録します。試験用の閾値は仮値です。
+4. 手順1の3コマンドを再実行します。PRには通常降下の検知時刻、放出なしでの誤検知の有無、禁止された出力要求の件数を載せます。判定を開発している間は `drive.enable` を偽、`deploy` を空に保ちます。
 
-`undefined reference` はcppがリンクされているか、古い結果なら再ビルドしたか確認。Gitのブランチ・PR、IO分離、共通型の注意は[共通手順](README.md)、教材のテストと結果列は[試験ガイド](TESTING_GUIDE.md)。
+## 3. 着地候補と着地確定を分ける
 
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh main` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+同じ `update` で、降下後の衝撃を候補にし、その後の静止を追って確定する処理を作ります。`evaluateRelease`・`evaluateLanding` は整理先の空関数です。判定に使う場合は `update` から呼び出し、結果を `MainOutputs.state` に反映します。数値試験の既定対応は `LandingCheck` が候補、`Separation` が着地確定の記録です。状態を記録する段階では機構への要求は出しません。
+
+まず `bash scripts/simulate-main.sh soft-landing` で小さい衝撃、次に同じコマンドの引数を `no-contact` にして接地しないケースを試します。`events.csv` の遷移時刻を `result.json` の評価と照合し、早期確定・未検知・遅延を分けて記録します。引数なしでセンサー欠損・遅延も試せます。採用する閾値と許容遅延は実測後に班で決めます。
+
+## 4. 再起動と他担当への要求を試す
+
+- **再起動**　`main_smoke.cpp` に、判定途中でcontrollerを作り直すケースを加えます。起動直後や保存状態と実際の機構状態が矛盾するとき、再確認まで分離・展開・走行を要求しないことを確認します。後に永続化を接続するときの入口は `restoreState`・`saveState` です。
+- **走行・撮影**　`update` でDriveの状態と展開完了の確認を受け、許可条件がそろったケースに限って走行要求を作ります。走行指令には `MainInputs::makeDriveCommand`、撮影には `MainOutputs.capture` を使います。未確認・期限切れ・停止要求のケースも追加し、相手担当と同じ要求IDを追います。[SDKの安全条件](../setup/INO_SDK.md)
+- **結合・基板**　[Gazebo通し試験](../../tools/hybrid_trials/README.md#担当cppを試す)でSDK Mainを選び、Mock相手に状態遷移と要求順を確認してから担当モジュールを接続します。[基板側のmain.cpp](../../cansat/main/src/main.cpp) は現在 `setup()` の固定入力と `loop()` の例示サンプルです。実センサーをつなぐ段階で取得処理をここから呼び、品質・単位・時刻を合わせた入力を同じcontrollerへ渡します。PlatformIOでのビルドは `pio run -d cansat/main` です。
+
+[リポジトリの見取り図](README.md) · [担当ベンチと再ビルドの手順](TESTING_GUIDE.md)

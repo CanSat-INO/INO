@@ -1,6 +1,24 @@
-# 最初の担当PRを出す
+# 班員の開発手順
 
 部品の最終確認と並行して、PCで担当開発を始めます。SDKはセンサー値や指令を担当コードに渡し、返り値を記録します。今回の出発点ではMainの落下・着地検知とCameraの実撮影は未実装です。Driveには受理済み指令を仮の左右目標速度に変換する処理があります。実機のモーター出力はこれから接続します。[担当の要求と最初の作業](../requirements.md)
+
+## このリポジトリの読み方
+
+たとえば「写真を1組撮る」とき、Mainが撮影ID付きの要求を出し、CameraがそのIDの左右画像を保持します。地上局が保存を確認したら、Cameraが対応する画像を解放します。走行時にはMainからDriveへ指令が渡り、Driveが左右の目標速度を計算します。担当別に、この流れの一部分をPCで作ってからつなぎます。
+
+| やりたいこと | 開く場所 | そこで扱うもの |
+|---|---|---|
+| 機体の判断を変える | [共有C++](../../cansat/development/README.md) | `src/○○Scaffold.cpp` の `update` が入力1回分を受けて結果を返します。`include/` に入出力と保持状態、`tests/` に同じ関数を呼ぶPC試験があります。 |
+| 基板と部品をつなぐ | [Main](../../cansat/main/src/main.cpp)・[Drive](../../cansat/drive/src/main.cpp)・[Camera](../../cansat/camera/src/main.cpp) の基板用プログラム | `setup()` が起動時の処理、`loop()` が繰り返す処理です。実センサー・モーター・カメラの入出力を接続する場所です。 |
+| 担当間で渡すデータを調べる | [共通のC++型](../../interfaces/include/ino/types.hpp)・[通信仕様](../../interfaces/README.md) | 指令・撮影ID・状態・単位の定義です。通信仕様を変えるときは相手担当と班長で版・互換性を確認します。 |
+| 相手の完成前に試す | [数値試験](../../tools/sim_trials/README.md)・[担当別ベンチ](MODULE_BENCH.md)・[Gazebo通し試験](../../tools/hybrid_trials/README.md) | 数値試験はセンサー時系列でMainを反復評価します。ベンチでは自分の担当をExternal、相手をMock（模擬装置）にできます。通し試験で自分のMainを使うときはSDK Mainを選びます。 |
+| 撮影後の処理を追う | [画像処理](../../ros2_ws/src/ino_vision/README.md)・[地上局](../../ground_station/INO_DEVELOPMENT.md) | 画像処理担当はROS 2で左右画像を解析します。地上局担当は受信・保存・監視を扱います。 |
+
+**初めての人**は下の手順1で担当ブランチを作ってください。**環境がある人**は自分のガイドから再開できます。
+
+- [Mainの開発手順](../development/MAIN_GUIDE.md) — 通常降下と放出なしの比較、落下検知、着地検知、再起動と他担当への要求
+- [Driveの開発手順](../development/DRIVE_GUIDE.md) — 指令欠損時の停止、期限と上限、基板での停止・直進、旋回と実測
+- [Cameraの開発手順](../development/CAMERA_GUIDE.md) — 単眼画像のPC試験、実機撮影、左右照合、地上局の保存応答と解放
 
 ## 1. 自分の作業場所を作る
 

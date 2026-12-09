@@ -1,28 +1,29 @@
-# Drive担当ガイド
+# Drive担当の開発手順
 
-## 責任と編集場所
+Drive（走行担当）は、Mainから届いた指令を左右の目標速度に変換し、指令が途絶えたときは自分で停止します。今の実装には左右速度の計算と期限検査があります。まずPCで「指令が消えた次の周期」を試します。[ブランチと環境の準備](../setup/TEAM_START.md)
 
-Driveは期限内の走行指令を検証し、仮想または実機の駆動に必要な出力を計算する。実装は `cansat/development/src/DriveScaffold.cpp` の `DriveScaffold::update()`、宣言と保持状態は `cansat/development/include/DriveScaffold.h`。`.h` は宣言、`.cpp` は処理、`update` は繰り返し呼ばれる。左右制御の状態はメンバーで保持し、`dt` は秒・正かつ有限で扱う。共有の `interfaces/include/ino/` や通信仕様は関係者と相談せず変更しない。
+## 1. 停止 → 直進 → 指令欠損を1本の試験にする（最初のPR）
 
-`DriveInputs.command` はoptionalで、`linear_mps` はm/s、`angular_radps` はrad/s。セッション・時刻・期限・順序を確認する。`settings.track_width_m` や速度上限は仮想機体値であり実機値とは限らない。`encoder` は `meta.valid` とoptionalを確認し、仮想履帯速度・積分量と実機エンコーダーの回転数・カウントを混同しない。`DriveOutputs.target_mps`、`motor_pwm`、`simulated_twist` はoptional、`diagnostic` は既定 `NotImplemented`。安全ゲートを通らない出力は使えない。
+1. [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) の `main()` を開きます。既存の `idle` は指令なし、`forward` は有効な直進、`expired` は指令が残ったまま期限に達したケースです。
+2. 同じ `DriveScaffold controller` に直進を渡した後、`inputs.command.reset()` で指令を消してもう一度 `update` を呼ぶケースを追加します。既存の期限境界ケースにも指令が入るようにします。仮の直進0.25 m/sでは左右とも0.25 m/s、欠損後は `target_mps` と `simulated_twist` に有効な駆動が残らず、全区間で `motor_pwm` が空であることを検査します。
+3. リポジトリ直下で `bash scripts/test-module.sh drive` を実行します。期待と異なった周期は [DriveScaffold.cpp](../../cansat/development/src/DriveScaffold.cpp) の `DriveScaffold::update` で追います。最初の欠損検査から、指令の形式・鮮度、設定、速度制限、左右目標の順に処理されます。期待どおりなら試験追加だけでこの段階は完了です。
 
-この開発候補は、ベンチの安全ゲートが受理した指令から時刻・期限・速度上限・トレッド幅を検査し、目標左右速度と仮想Twistを返します。モーターPWM・エンコーダー制御は今後の担当範囲です。最初の例は `!inputs.command` なら既定出力を返すガード。これだけで実機の停止やPIDを実装したことにはならない。実機ドライバーは別IO層へ置く。
+## 2. 上限と停止理由を試す
 
-## 試験・画面
+同じテストの有効指令から一項目ずつ変え、`DriveOutputs.diagnostic` も検査します。例として、速度上限を超えたら `InvalidCommand`、指令の有効期限ちょうどでは `StaleCommand`、幅が未設定なら `InvalidConfiguration` が現在の期待値です。各ケースで左右に駆動目標が出ないことを確かめます。
 
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh drive` を使います。`test-module.sh` はビルドも行います。
+[DriveScaffold.h](../../cansat/development/include/DriveScaffold.h) に入力・出力とcontrollerの宣言があります。実際の受信経路は別にセッション・展開許可・順序を検査します。担当関数へ直接指令を渡す単体試験の後、[担当別ベンチ](../setup/MODULE_BENCH.md)でDriveをExternalにし、送信を止めたときの要求・応答・停止を `module-events.jsonl` で追います。
 
-```bash
-bash scripts/test-module.sh drive
-```
+## 3. 基板で停止と直進を確認する
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Drive試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh drive`。起動ログに出る `ROS_DOMAIN_ID` を別端末にも設定してから環境を読み込む。シナリオ入力と詳しい確認は[担当別ベンチ](../setup/MODULE_BENCH.md)と[SDKガイド](../setup/INO_SDK.md)。`example` は固定の接続確認、引数なしの `template` が担当コード。実行結果の `module-events.jsonl`・ログで要求、応答、停止を確認する。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
+[基板側のmain.cpp](../../cansat/drive/src/main.cpp) の `setup()` は固定入力で共有コードを呼び、`loop()` は待機します。`pio run -d cansat/drive` で基板向けのビルドを確認できます。実機を接続する前に、ハード班とドライバー型番、ピン、左右の向き、停止時の出力、展開完了の確認方法を合わせます。
 
-## 練習問題と再実行
+実装時は受信・時計・出力を基板側に置き、同じcontrollerへ各周期の入力を渡します。毎周期、返った要求を反映し、空出力や期限切れで前周期のPWMが残らないようにします。最初は無駆動で出力状態を観測します。実機の走行許可条件がそろった試験では、停止→直進→指令途絶の順に、左右の向き・停止までの時間・再起動後に新しい指令を待つことを記録します。
 
-1. **目的**: 指令欠損時の安全な既定出力。**編集**: `DriveScaffold.cpp`。**入力**: 空の `command`。**出力**: 駆動対象なし。**試験**: `tests/drive_smoke.cpp`、`bash scripts/test-module.sh drive`。**完了条件**: 欠損時に有効な駆動出力が生成されない。
-2. **目的**: 仮の左右速度を計算し制限する。**編集**: 担当.cppと必要な担当.h。**入力**: 仮のv、ω、幅、上限。**出力**: 左右速度。**試験**: 教材の `ino_training_examples` と担当テストで直進・旋回・上限・期限切れを比較。**完了条件**: 仮定と単位を記録し、異常入力で停止。数値は実機値にしない。
+## 4. 旋回と実測へ広げる
 
-出力が動かない場合はビルド後の再起動、同じROSドメイン、期限・セッション・展開ゲートを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
+[DriveKinematics.cpp](../../cansat/development/src/DriveKinematics.cpp) の `ino::drive::trackSpeeds` が左右速度を計算します。[計算単体試験](../../cansat/development/tests/drive_kinematics.cpp) の例は、仮の幅0.50 m、並進0.25 m/s、左旋回0.50 rad/sで、左0.125 m/s・右0.375 m/sです。同じ入力を `drive_smoke.cpp` で `update` に通し、設定や検査を含めても左・右がこの順に返るか確認します。
 
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh drive` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+実機では直進確認後に旋回を試し、目標と左右の実測を並べます。エンコーダーを使う段階では `DriveInputs.encoder` の有効性、左右、回転の向きと単位を先に確認します。仮想履帯の速度と実カウントは別々に記録し、閉ループ制御の要否を決めます。[担当要求](../requirements.md)
+
+[リポジトリの見取り図](README.md) · [再ビルド・ベンチ接続](../setup/INO_SDK.md)

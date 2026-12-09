@@ -6,7 +6,7 @@
 
 ## 班員が開発を始める
 
-[最初の担当PRを出す](docs/setup/TEAM_START.md) — 担当ごとの編集先、PCで試すコマンド、提出例をこのページにまとめています。班長は[班内向け開発指示](docs/setup/TEAM_ANNOUNCEMENT.md)を共有できます。
+[班員の開発手順とリポジトリの見取り図](docs/setup/TEAM_START.md)から始めます。担当が決まっている人は、[Main](docs/development/MAIN_GUIDE.md)・[Drive](docs/development/DRIVE_GUIDE.md)・[Camera](docs/development/CAMERA_GUIDE.md)で、最初のPRから結合試験までの編集箇所と確認方法を追えます。班長は[班内向け開発指示](docs/setup/TEAM_ANNOUNCEMENT.md)を共有できます。
 
 ## 初めて使う人へ
 

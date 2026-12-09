@@ -1,28 +1,30 @@
-# Camera担当ガイド
+# Camera担当の開発手順
 
-## 責任と編集場所
+最初の目標は、カメラ1台で得た画像を1枚開けることです。その後に「どの撮影要求の左右画像か」「いつ画像を解放してよいか」を実装します。左右画像から距離や地図を求める部分は画像処理担当へ引き渡します。[ブランチと環境の準備](../setup/TEAM_START.md)
 
-Cameraは撮影要求と左右画像のID・状態を管理し、保持と受信確認を扱う。実装は `cansat/development/src/CameraScaffold.cpp` の `CameraScaffold::update()`、宣言と保持状態は `cansat/development/include/CameraScaffold.h`。`.h` は宣言、`.cpp` は処理、`update` は繰り返し呼ばれる。進行中ID・重複対策はメンバーに保持し、`dt` は秒・正かつ有限で扱う。共有の `interfaces/include/ino/` と通信仕様を無断変更しない。
+## 1. PCで画像1枚の取得結果を検査する（最初のPR）
 
-`CameraInputs.request` はoptionalの `CaptureRequest`（capture_id、timeout_ms）、`pair` はoptionalの左右 `ImageHandle`、`status` は有効性・空き数・受信状態。各 `metadata` はID、左右、取得Stamp、幅・高さ・形式・サイズなどを含み、`resource` は画像アクセス用。期限・ID・左右の一致、画像欠損、重複を確認する。`CameraOutputs.result` と `diagnostic` が応答で、初期 `diagnostic` は `NotImplemented`。画像の保持や送信完了は受信ACKと区別する。
+1. 開けるテスト画像を1枚用意し、ファイル形式・縦横の画素数・符号化済みデータのバイト数を控えます。空ファイルも用意します。これは撮影結果を検査するための仮入力です。
+2. [camera_smoke.cpp](../../cansat/development/tests/camera_smoke.cpp) の `main()` に、単眼の取得結果を調べるケースを追加します。[画像の共通型](../../interfaces/include/ino/types.hpp)では `ImageHandle.resource->readEncoded()` でバイト列を読み、`metadata.width`・`height`・`size_bytes` で記録を参照します。resourceなし、読込失敗、0バイトを順に区別します。用意した画像を実際に開き、既知の寸法・長さと照合します。`readEncoded()` 自体は寸法を解析しません。[PCで画像ファイルを読む実装例](../../examples/module_adapters/resident.cpp)
+3. リポジトリ直下で `bash scripts/test-module.sh camera` を実行します。PRには正常画像の寸法・バイト数と、空データを失敗として検出した結果を添えます。既存の「左右がそろわないときに取得完了を返さない」試験も通します。
 
-実装順は要求の検証→ID管理→左右照合→保持→受信確認と解放。最初の小さな例は `!inputs.request` のとき既定出力を返すガード。長時間のI/Oをupdate内に直接詰め込まず、実カメラやWi-FiドライバーはIO層へ分離する。
+## 2. 単眼を実機で1枚撮る
 
-## 試験・画面
+部品が決まったら、[基板側のmain.cpp](../../cansat/camera/src/main.cpp) を開きます。現在の `setup()` は空の入力を共有コードへ1回渡し、`loop()` は待機します。基板側に選定したカメラの初期化と1枚取得を追加し、返ったバッファの長さ・形式・取得時刻を記録します。ドライバー依存の宣言や依存設定は [Cameraプロジェクト](../../cansat/camera/) に置きます。型番・ピン・設定値はハード班と確認します。
 
-[配布版の担当ブランチ](../setup/TEAM_QUICKSTART.md#利用する版を選ぶ)で、下の練習1をCPPと担当smokeテストに反映してから実行します。ビルドだけなら `bash scripts/build-module.sh camera` を使います。`test-module.sh` はビルドも行います。
+`pio run -d cansat/camera` でビルドし、実機では保存した画像をPCで開いて寸法と内容を確認します。初期化失敗や空フレームも記録します。画像処理担当には実画像と使用したカメラ設定を渡します。
 
-```bash
-bash scripts/test-module.sh camera
-```
+## 3. 撮影要求と左右の画像を照合する
 
-Lab「自律走行・降下・SIL」→「仮想センサー単独（外部ROS接続）」→「担当者別構成」で「Camera試験」を選び「起動」。別端末で `source scripts/sim-environment.sh`、`ino_sim_wait`、`bash scripts/run-module.sh camera`。詳細は[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)。`example` は疎通用、`template` は自分の実装。結果フォルダーの `module-events.jsonl` と左右画像でID・状態・Mock地上局の受信を確認する。Mock ACKは実機での保存保証ではない。「Gazebo 通し試験」で担当CPPを使うには[SDK MainとExternalの選択手順](../../tools/hybrid_trials/README.md#担当cppを試す)に従います。
+[CameraScaffold.cpp](../../cansat/development/src/CameraScaffold.cpp) の `CameraScaffold::update` が担当の入口です。[CameraScaffold.h](../../cansat/development/include/CameraScaffold.h) の `CameraInputs.request` に要求、`pair` に左右2枠が入ります。追跡中のIDや保持中のハンドルは `CameraScaffold` のメンバーに置けます。`associateStereoPair` などの補助関数は現状ひな形です。
 
-## 練習問題と再実行
+`camera_smoke.cpp` の既存の片側欠損例を起点に、同じ要求IDで正常ペア・右欠損・別の要求ID・左右が両方Leftのケースを順に作ります。左右の役割、要求との `capture_id` 一致、左右の `pair_id` 一致、読み出せる画像を検査してから保持します。正常ペアだけが対応するIDで `Held` に進み、欠損時には再撮影できることを確認します。同期を評価するときは左右の `acquired_at` と時計の種類を記録し、許容差は画像処理担当と決めます。
 
-1. **目的**: 要求なしを扱う。**編集**: `CameraScaffold.cpp`。**入力**: 空のrequest。**出力**: 未実装の既定出力。**試験**: `tests/camera_smoke.cpp` と `bash scripts/test-module.sh camera`。**完了条件**: 架空の撮影完了を返さない。
-2. **目的**: ペア照合。**編集**: 担当.cppと必要な担当.h。**入力**: ID一致、片側欠損、異ID、同じ要求の再送。**出力**: 状態・エラー。**試験**: 教材 `ino_training_examples` と担当テスト。**完了条件**: 正常・欠損・不一致・重複を区別できる。
+## 4. 転送と保存応答を地上局につなぐ
 
-画像がない場合はMock Cameraの準備、保持容量、IDと期限、同じROSドメインを確認する。[共通手順](README.md)と[試験ガイド](TESTING_GUIDE.md)にGit、IO分離とエラー対処がある。
+地上局担当と同じ撮影IDを1件選び、「要求→左右保持→転送→地上局保存→保存応答→解放」の期待ログを作ります。`update` の保持状態と、基板側の画像バッファの寿命を揃えます。再撮影が必要な片側欠損と、保持中の同じ左右画像を再送できる通信失敗を別ケースにします。[通信表](../../interfaces/can/TEAM_GUIDE_JA.md) · [地上局の担当範囲](../../ground_station/INO_DEVELOPMENT.md)
 
-編集を重ねるときは、対象のベンチと起動した担当プロセスを停止し、`bash scripts/test-module.sh camera` を再実行してから起動し直します。`run-module.sh` に再ビルド処理はありません。再試験の保存先を確認し、前回の入力・期待値・結果と比べます。標準通し試験はReference Main＋Mock Drive/Cameraで、編集した担当CPPは自動で差し替わりません。
+- **PC試験**　同じcontrollerに正常応答、応答欠落、異なるIDの応答、重複要求を与え、各段階のID・状態・空き枠を記録します。保存の確認前は対応画像を保持し、重複で二重解放しないことを確かめます。
+- **結合試験**　[Camera独立試験](../setup/INO_SDK.md#cameraの独立試験)のExternal Cameraで `module-events.jsonl` と左右画像を追います。`CameraStatus.station_received` は仮想受信の表示です。実機では地上局で保存した左右を再度開けることと、そのIDの保存応答で保持を解いたことを両担当のログで確かめます。Wi-Fi再接続と保持枠が満杯の場合もここで試します。
+
+[リポジトリの見取り図](README.md) · [再ビルドと試験結果の読み方](TESTING_GUIDE.md)
