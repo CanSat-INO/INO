@@ -1,6 +1,6 @@
 # 最初の担当PRを出す
 
-部品の最終確認と並行して、各担当はPCで入力を一つ与え、担当コードが返した結果を確かめます。Main・Drive・Cameraの初回はUbuntuの端末だけで進められます。
+部品の最終確認と並行して、PCで担当開発を始めます。SDKはセンサー値や指令を担当コードに渡し、返り値を記録します。今回の出発点ではMainの落下・着地検知とCameraの実撮影は未実装です。Driveには受理済み指令を仮の左右目標速度に変換する処理があります。実機のモーター出力はこれから接続します。[担当の要求と最初の作業](../requirements.md)
 
 ## 1. 自分の作業場所を作る
 
@@ -22,19 +22,29 @@ git rev-parse HEAD
 
 | 担当 | 最初に触る場所 | 1本目のPRで確認すること |
 |---|---|---|
-| Main | [MainScaffold.cpp](../../cansat/development/src/MainScaffold.cpp) の `update` と [main_smoke.cpp](../../cansat/development/tests/main_smoke.cpp) | 古い位置だけが残り、GNSSが無効な入力に対して診断を返す。放出・着地が未確認なら展開・走行要求が出ないことも同じ入力で確認する。 |
-| Drive | [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) から [DriveScaffold.cpp](../../cansat/development/src/DriveScaffold.cpp) の `update` を呼ぶ | 仮の車幅0.50 m、前進0.25 m/s、旋回+0.50 rad/sで左右目標が0.125、0.375 m/sになる試験を追加。期限切れで有効な駆動出力が消える既存試験も通す。 |
-| Camera | [CameraScaffold.cpp](../../cansat/development/src/CameraScaffold.cpp) の `update` と [camera_smoke.cpp](../../cansat/development/tests/camera_smoke.cpp) | 要求と同じCapture IDの左右画像を保持できた場合に、そのIDで `Held` を返す。片側欠損とID不一致では保持完了を返さないことを試す。 |
+| Main | [MainScaffold.cpp](../../cansat/development/src/MainScaffold.cpp) の `update` と [数値試験](../../tools/sim_trials/README.md) | 通常降下と放出なしのIMU・気圧の時系列を見比べ、利用できる入力で落下開始を検知する最初の処理を書く。PRに判定条件、通常降下での判定時刻、放出なしでの誤判定の有無を載せる。 |
+| Drive | [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) と [DriveScaffold.cpp](../../cansat/development/src/DriveScaffold.cpp) | 同じコントローラーに指令なし→有効な直進→指令欠損を順に与える試験を作る。仮の左右目標速度とPWM出力の有無を記録し、最後に直進目標が残らないことを確認する。既存の期限切れ試験も使える。 |
+| Camera | [Cameraの基板側入口](../../cansat/camera/src/main.cpp) と [Cameraの担当領域](../../cansat/camera/) | 単眼の試験を準備する。PCでテスト画像1枚を開いて寸法とデータ量を記録し、空データなら取得失敗とする。PRに使用した入力と結果を載せる。部品確定後、選定した基板・カメラで初期化→1枚撮影→保存した画像を開くところまで確認する。 |
 | 画像処理 | [ino_vision の開発手順](../../ros2_ws/src/ino_vision/README.md) | 初回は `bash scripts/setup.sh` を実行し、同ガイドの「ビルド」へ。Gazeboから左右画像を一度収録し、同じbag・校正でBMとSGBMを再生比較する。同じ取得時刻の点数と奥行き中央値を記録する。 |
 | 班長・地上局 | [地上局の入出力](../../ground_station/INO_DEVELOPMENT.md) と [Cameraとの通信表](../../interfaces/can/TEAM_GUIDE_JA.md) | Camera担当とCapture IDを一つ決め、要求・左右保持・保存・保存応答の期待ログを書く。保存に失敗した例と再送時に保持を解く条件も添える。初回は机上で書ける。 |
 
-Main・Cameraの初期実装は `NotImplemented` です。最初の緑は既存の試験が通った印です。新しい動作は先に期待値をテストに書き、実装後にその期待値が通ることを確認します。部品型番、ピン、実測が必要な閾値はTBDのまま進めます。
+**次の段階**　Mainは落下検知の後、降下中・接地の衝撃・接地後の静止を入力にして着地検知を作ります。シミュレーターの正解時刻は評価だけに使います。両判定を開発している間は分離・展開・走行の要求を出しません。Driveはハード班と接続を確認して実機の停止と直進を試し、その後に旋回を扱います。Cameraは実際の単眼画像を確認してから、左右撮影、撮影IDの照合、保持・転送に進みます。部品型番、ピン、実測が必要な閾値はTBDです。
 
 ## 3. シミュレーションで試す
 
-- **Mainのセンサー判断**は `bash scripts/simulate-main.sh`。今のMainをビルドし、GNSS・IMU・気圧に異常を含む同じ仮想入力（seed 27）を毎回与えます。端末で降下・着地の判定時刻を確認できます。保存先の `timeseries.png` でセンサーと状態の推移を見比べ、`sensors.csv` の入力、`events.csv` の判断、`result.json` の評価を確認します。放出なしを試すコマンドは `bash scripts/simulate-main.sh no-release` です。
+- **Mainの初回**は `bash scripts/simulate-main.sh crane`（通常降下）、次に `bash scripts/simulate-main.sh no-release`（放出なし）を実行します。どちらもseed 27で、初期の担当コードは両方とも「判定なし」です。保存先の `timeseries.png` と `sensors.csv` で入力を見比べ、実装後に同じコマンドを再実行し、`events.csv` と `result.json` で判定の変化を確認します。センサー異常を試す段階では引数なしで実行します。
 - **Drive・Cameraを他担当とつなぐ段階**では、フル構成（`bash scripts/setup.sh`）で `bash tools/module_test_lab/launch_ino.sh` を起動します。「Gazebo 通し試験」でSDK Mainを選び、試す担当だけをExternalにします。初期のSDK Mainは安全停止するため、個別に指令を与える場合は[担当別ベンチ](MODULE_BENCH.md)を使います。[担当CPPの通し試験と結果の読み方](../../tools/hybrid_trials/README.md#担当cppを試す)
 - **画像処理**は収録後のbagを分離ドメインで繰り返し再生できます。[再生する端末とコマンド](../../ros2_ws/src/ino_vision/README.md#gazeboなしで再現する)
+
+配布版で `simulate-main.sh` が見つからない場合は、既存CLIで同じ2ケースを実行できます。
+
+```bash
+out=$(mktemp -d)
+for scenario in crane no-release; do
+  /usr/bin/python3 tools/sim_trials/run.py --controller sdk --scenario "$scenario" --seed 27 --plot --out "$out/$scenario" || break
+done
+echo "$out"
+```
 
 ## 4. 結果を出す
 
