@@ -1,21 +1,24 @@
-# Main 1　仮想入力と落下判定
+# 仮想センサーの観察と入力検査
 
-[担当の目次](MAIN_GUIDE.md) · [開発スタートガイド](../setup/TEAM_START.md)
+[担当の目次](MAIN_GUIDE.md) · [共通の編集・提出手順](../setup/TEAM_WORKFLOW.md)
 
-## ゴールと準備
+**環境** 軽量構成で実行できます。保存済みの `sensors.csv` と `timeseries.png` でも観察できます。
 
-`crane` と `no-release` をSeed 27で実行。`sensors.csv` の `sdk_imu_*` と `sdk_barometer_*` を同じ時刻で読み、気圧欠損なら `readings_.pressure_pa` が空になることを確認します。
+1. ホームの「Main：高速数値試験」でControllerを「SDK（担当者用）」にし、Seed 27で `crane` と `no-release` を1回ずつ実行します。「PNG・CSV・結果・ログ」で `sensors.csv` を選び、`sdk_imu_*`、`sdk_barometer_*`、`*_sample_state` を同じ時刻で読みます。[画面写真](../setup/images/main-run.png)
+2. [MainScaffold.cpp](../../cansat/development/src/MainScaffold.cpp) の `sampleSensors(inputs.sensors)` を検索します。ひな型は周期ごとに `readings_` を作り直します。`meta.valid` が真でも数値が不適切な場合を確認するため、[main_smoke.cpp](../../cansat/development/tests/main_smoke.cpp) の `main()` 末尾の `return 0;` の直前に追加します。
 
-## 編集と試験
+```cpp
+    snapshot.barometer.meta.valid = true;
+    snapshot.barometer.pressure_pa = 0;
+    controller.update(inputs, 0.05f);
+    if (controller.sensorReadings().pressure_pa) {
+        std::cerr << "Zero pressure was accepted\n";
+        return 1;
+    }
+```
 
-1. VS Codeで配布版を開きます。共有C++の実装は `cansat/development/src/`、ヘッダーは `include/`、PC試験は `tests/` にあります。今回開く場所は MainScaffold.cpp の `MainScaffold::update` と `main_smoke.cpp` です。
-2. 同じcontrollerに待機から降下へ進む入力を順に渡し、判断の履歴を `MainScaffold.h` に持たせます。`Descent` に入る条件を実装し、落下なしでは入らない期待値を追加します。
-3. 保存してTest Labの「担当コードをビルド・試験」で自分の担当を選び、「ビルドしてPC試験を実行」を押します。実機・結合段階は対象のログも別に残します。
+3. 保存し、Test Labホームの「担当コードをビルド・試験」→「Main」→「ビルドしてPC試験を実行」を押します。失敗した場合はログの担当テスト名と最初のエラーを確認します。。通常降下と放出なしで、落下判定に使えそうな観測値と欠損時に使える入力を記録します。
 
-## 完了条件と次の作業
+**完了条件** 既存の正常入力検査と今回の無効気圧検査が共に通り、CSVで有効な値と欠損を見分けられます。
 
-通常降下の初回検知時刻と放出なしの判定件数を `events.csv` と `result.json` で確認。入力が取れないときはまずCSVの `*_sample_state` を見ます。
-
-**次へ** [着地・入力異常・再起動](MAIN_2.md)。
-
-[試験とログの詳細](TESTING_GUIDE.md) · [異常時の切り分け](../setup/TROUBLESHOOTING.md)
+**次へ** [落下と着地の判定](MAIN_2.md)。

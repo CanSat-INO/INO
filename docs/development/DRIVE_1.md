@@ -1,21 +1,25 @@
-# Drive 1　動きを見て直進後の停止を試す
+# 直進後に指令を切る
 
-[担当の目次](DRIVE_GUIDE.md) · [開発スタートガイド](../setup/TEAM_START.md)
+[担当の目次](DRIVE_GUIDE.md) · [共通の編集・提出手順](../setup/TEAM_WORKFLOW.md)
 
-## ゴールと準備
+**環境** 軽量構成で実行できます。Gazeboで機体を見る場合は、ホームの「Gazebo 通し試験」でReference MainとMock Drive/Cameraを選び「実行」を押します。保存済みの `module-events.jsonl` でも走行と停止の順序を追えます。
 
-フル構成ならホームの「Gazebo 通し試験」でReference Main、Mock Drive/Cameraを選び「実行」。モデルが走り、停止する結果を確認します。PC試験は軽量構成でも使えます。
+1. VS Codeで [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) を開き、検索で `const auto forward = controller.update(inputs, 0.05f);` に移動します。ここでは直進時の左右0.25 m/sとPWMが空であることを検査しています。
+2. 直進を検査する `if` の閉じ波括弧の後、`inputs.now.ns +=` の直前に以下を追加します。`reset()` で指令を外し、同じcontrollerで次の周期を実行します。最後の代入で既存の期限境界試験に元の指令を渡します。
 
-## 編集と試験
+```cpp
+    inputs.command.reset();
+    const auto disconnected = controller.update(inputs, 0.05f);
+    if (drives(disconnected.target_mps) || drives(disconnected.simulated_twist)
+        || disconnected.motor_pwm) {
+        std::cerr << "Drive output remained after command loss\n";
+        return 1;
+    }
+    inputs.command = command;
+```
 
-1. VS Codeで配布版を開きます。共有C++の実装は `cansat/development/src/`、ヘッダーは `include/`、PC試験は `tests/` にあります。今回開く場所は `drive_smoke.cpp` の `main()` と `DriveScaffold::update` です。
-2. 同じcontrollerに直進指令を渡し、次に `inputs.command.reset()` して再び `update` を呼びます。既存の期限切れの前には指令をセットし直します。
-3. 保存してTest Labの「担当コードをビルド・試験」で自分の担当を選び、「ビルドしてPC試験を実行」を押します。実機・結合段階は対象のログも別に残します。
+3. 保存し、Test Labホームの「担当コードをビルド・試験」→「Drive」→「ビルドしてPC試験を実行」を押します。失敗した場合はログの担当テスト名と最初のエラーを確認します。
 
-## 完了条件と次の作業
+**完了条件** 直進は左右0.25 m/s、欠損後は有効な目標速度・仮想Twist・PWMが残らず、既存の期限切れ検査も通ります。
 
-直進0.25 m/sで両側0.25、欠損後は有効な `target_mps` と `simulated_twist` が残らないこと。GUIのDriveで失敗したらログの失敗条件を最初に見ます。
-
-**次へ** [旋回・上限・通信途絶](DRIVE_2.md)。
-
-[試験とログの詳細](TESTING_GUIDE.md) · [異常時の切り分け](../setup/TROUBLESHOOTING.md)
+**次へ** [旋回と制限](DRIVE_2.md)。

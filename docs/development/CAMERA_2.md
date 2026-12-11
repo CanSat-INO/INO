@@ -1,21 +1,14 @@
-# Camera 2　撮影ID・保持・保存応答
+# 撮影要求と左右を照合する
 
-[担当の目次](CAMERA_GUIDE.md) · [開発スタートガイド](../setup/TEAM_START.md)
+[担当の目次](CAMERA_GUIDE.md) · [共通の編集・提出手順](../setup/TEAM_WORKFLOW.md)
 
-## ゴールと準備
+**環境** 軽量構成のCamera PC試験で進められます。既存の[仮想画像試験](CAMERA_1.md)を通してください。
 
-同じcontrollerの1回目に `request.capture_id = 7`、次の呼び出しに左右を渡します。正常、右欠損、IDが8、左右逆を別ケースにします。
+1. [CameraScaffold.cpp](../../cansat/development/src/CameraScaffold.cpp) の `CameraScaffold::update` を開きます。要求を受ける周期とペアが届く周期は別です。[CameraScaffold.h](../../cansat/development/include/CameraScaffold.h) のクラス内に保留中のIDを保持し、要求を受けた周期に記録します。
+2. `camera_smoke.cpp` で `// Right slot has no matching image.` を検索します。既存の片側欠損の検査は残し、`main()` 末尾に**新しいcontroller**を使う正常例を追加します。まず `inputs.request = request;` と `inputs.pair.reset();` で呼び、次に `inputs.request.reset();` と `inputs.pair.emplace();` を実行して左右を設定します。
+3. 左右の `metadata.capture_id` と `pair_id` を7、`side` を `Left`、`Right`、`size_bytes` を3にし、両方の `resource` に `std::make_shared<FixtureFrame>()` を設定します。次の `update` の `result.state` が `Held`、`result.capture_id` が7と検査します。右IDだけ8の例では、新しいcontrollerに同じ順序で与え、`Held` に進まないことを検査します。
+4. 正常例が失敗することを確認してから `update` の処理を追加します。左右それぞれの `readFrame` が取得パスの検査に使えます。取得時刻は `metadata.acquired_at` にあり、左右の時間差を比較するには同じ時計の種類が必要です。
 
-## 編集と試験
+**完了条件** 正常ペアのみ対応IDで `Held`。片側欠損とID不一致で保持完了を返しません。
 
-1. VS Codeで配布版を開きます。共有C++の実装は `cansat/development/src/`、ヘッダーは `include/`、PC試験は `tests/` にあります。今回開く場所は `CameraScaffold::update` と `camera_smoke.cpp` です。
-2. 保留中のIDをクラスに記録し、一致した左右で `Held` を返す処理を作ります。地上局担当と、同じIDの保存応答、応答欠落、重複、違うIDを試験表にし、欠落時は保持した画像を再送できるようにします。
-3. 保存してTest Labの「担当コードをビルド・試験」で自分の担当を選び、「ビルドしてPC試験を実行」を押します。実機・結合段階は対象のログも別に残します。
-
-## 完了条件と次の作業
-
-正しい左右だけ保持でき、応答欠落で消えず、同じIDで一度だけ解放できます。担当ベンチの模擬受信は `module-events.jsonl` で見ます。実際の保存応答の接続は地上局と確認します。
-
-**次へ** [基板1枚で左右を切り替える](CAMERA_3.md)。
-
-[試験とログの詳細](TESTING_GUIDE.md) · [異常時の切り分け](../setup/TROUBLESHOOTING.md)
+**次へ** [保存応答・再送の境界](CAMERA_ACK.md)。

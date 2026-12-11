@@ -1,21 +1,13 @@
-# Main 3　結合と実測
+# Mainの結合と実センサー確認
 
-[担当の目次](MAIN_GUIDE.md) · [開発スタートガイド](../setup/TEAM_START.md)
+[担当の目次](MAIN_GUIDE.md) · [共通の編集・提出手順](../setup/TEAM_WORKFLOW.md)
 
-## ゴールと準備
+**軽量構成** `main_smoke.cpp` に「放出未確認」「着地未確認」「展開未確認」を別ケースで追加します。`MainScaffold::update` がそれぞれの状態で駆動を要求しないことと、再起動後に実状態を再確認することを検査します。分離と展開は合意した機構確認を入力とし、保存済み状態だけで再実行しません。
 
-GUIの「Gazebo 通し試験」でSDK Mainを選び、相手をMockにして「実行」。後からExternalへ1担当ずつ切り替えます。
+**Gazebo結合** ホームの「Gazebo 通し試験」でSDK Main、Drive・CameraはMockを選び「実行」。目標地点への移動は `MainInputs.goal` と有効な位置・方位を照合し、走行許可がそろったケースで `makeDriveCommand` から指令を出します。撮影は `MainOutputs.capture` のIDで追います。相手を1担当ずつExternalに替え、`module-events.jsonl` と `result.json` で要求・応答を確認します。スタック時は速度要求と実測が乖離する入力を与え、停止と復帰条件を班で確認します。Gazeboが使えないPCではログを受け取って確認し、実行は利用可能なPCで行います。
 
-## 編集と試験
+**実機** [基板側main.cpp](../../cansat/main/src/main.cpp) の `setup()` にセンサー初期化、`loop()` に時刻付き取得を接続します。まず静置記録で軸・単位・オフセットを確認し、校正係数と鮮度の根拠を実測ログへ残します。時計ドメインをまたぐ比較の前に時刻変換の定義を確認します。[基板の検証手順](FIRMWARE.md)
 
-1. VS Codeで配布版を開きます。共有C++の実装は `cansat/development/src/`、ヘッダーは `include/`、PC試験は `tests/` にあります。今回開く場所は `MainScaffold::update`、基板側 `cansat/main/src/main.cpp` です。
-2. `drive`・`camera` の状態を見て、合意した条件で `MainOutputs` の要求を作ります。実機では `setup()` に初期化、`loop()` に周期入力をつなぎ、まずモーターを使わず軸・単位・時刻・欠損を記録します。
-3. 保存してTest Labの「担当コードをビルド・試験」で自分の担当を選び、「ビルドしてPC試験を実行」を押します。実機・結合段階は対象のログも別に残します。
+**完了条件** 仮想結合の要求・応答と、実機の生値・校正後値・異常時を追跡できます。
 
-## 完了条件と次の作業
-
-`module-events.jsonl` で要求と応答を追い、再起動・確認欠損時に駆動要求が出ないこと。実測で閾値を見直し、班の合意と実機試験結果を添えます。
-
-**次へ** [変更をGitHubに提出する](../setup/TEAM_WORKFLOW.md#3-変更をgithubに提出する)。
-
-[試験とログの詳細](TESTING_GUIDE.md) · [異常時の切り分け](../setup/TROUBLESHOOTING.md)
+**次へ** [提出方法](../setup/TEAM_WORKFLOW.md#3-変更をgithubに提出する)。

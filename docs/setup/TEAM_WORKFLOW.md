@@ -43,8 +43,9 @@ fi
 
 **準備** 同じフォルダーのTest Labで、自分の担当のPC試験を1回通します。
 
-1. WindowsはWindows側にVS Codeを入れ、拡張機能画面でMicrosoftの「WSL」を追加します。Ubuntu端末で `cd ~/INO-team`、`code .` を実行し、VS Code左下にWSLが表示されることを確認します。MacはUbuntu VM内、LinuxはUbuntu内にVS Codeを入れ、「ファイル → フォルダーを開く」でホームの `INO-team` を選びます。[VS Codeの入手先](https://code.visualstudio.com/)
-2. 左のエクスプローラーで `cansat/development/tests/` を展開し、担当の `main_smoke.cpp`、`camera_smoke.cpp`、`drive_smoke.cpp` のいずれかを開きます。`main()` の末尾にある `return 0;` は、試験プログラムの成功を表します。
+0. **編集先を記録します。** 配布SHAから担当ブランチを作ったフォルダーのUbuntu端末で `pwd`、`git rev-parse --show-toplevel`、`git branch --show-current` を実行します。表示されたリポジトリのルートと担当ブランチを控え、そのルートでLabを起動します。Windowsのバッチも同じルートのものを開きます。別のLabが開いていれば閉じます。
+1. WindowsはWindows側にVS Codeを入れ、拡張機能画面でMicrosoftの「WSL」を追加します。Ubuntu端末で 控えたルートに移動して `code .` を実行し、VS Code左下にWSLが表示されることを確認します。MacはUbuntu VM内、LinuxはUbuntu内にVS Codeを入れ、「ファイル → フォルダーを開く」で控えたルート を選びます。[VS Codeの入手先](https://code.visualstudio.com/)
+2. VS Codeの「端末 → 新しい端末」で再び `git rev-parse --show-toplevel` と `git branch --show-current` を実行し、控えと一致させます。移動する例は `cd "/home/yamada/INO-team-integrated"` です。次に左のエクスプローラーで `cansat/development/tests/` を展開し、担当の `main_smoke.cpp`、`camera_smoke.cpp`、`drive_smoke.cpp` のいずれかを開きます。`main()` の末尾にある `return 0;` は、試験プログラムの成功を表します。
 3. 練習としてその1行だけを `return 1;` に変え、保存します。Test Labの「担当コードをビルド・試験」で同じ担当を選び、「ビルドしてPC試験を実行」を押します。ビルドはC++を実行できる形にする処理です。「試験失敗」とログの担当テスト名を確認します。
 4. `return 0;` に戻して保存し、再試験します。「PC試験に合格しました。」が出て、Ubuntu端末の `git diff` に練習の変更が出なければ完了です。結果が変わらない場合は保存先と起動したLabのフォルダーを確かめます。
 
