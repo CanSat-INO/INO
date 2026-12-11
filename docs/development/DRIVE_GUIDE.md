@@ -2,6 +2,14 @@
 
 Drive（走行担当）は、Mainの指令を左右の目標速度に変換し、指令が切れたら自分で停止します。[最初の環境準備とPC試験](../setup/TEAM_START.md)
 
+## 開発ロードマップ
+
+1. [動きを見て直進後の停止を試す](DRIVE_1.md)
+2. [旋回・上限・通信途絶](DRIVE_2.md)
+3. [モーター・エンコーダー・実機停止](DRIVE_3.md)（実機接続・結合）
+
+以下は担当作業の早見表です。初めての人は上の1から進みます。
+
 ## 実機が届く前
 
 1. **直進してから指令を切る。** [drive_smoke.cpp](../../cansat/development/tests/drive_smoke.cpp) の `main()` を開きます。`idle` は指令なし、`forward` は直進、`expired` は指令が期限に達した例です。同じcontrollerで、直進の次に `inputs.command.reset()` してもう一度 `update` を呼ぶ試験を加えます。既存の期限切れ試験にも指令が入るようにします。
