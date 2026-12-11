@@ -23,7 +23,7 @@
     inputs.command = command;
 ```
 
-保存し、Test Labホームの「担当コードをビルド・試験」→「Drive」→「ビルドしてPC試験を実行」を押します。失敗した場合はログの担当テスト名と最初のエラーを確認します。。さらに既存の `expired` の直後に `expired.diagnostic == ino::Error::StaleCommand` を検査する条件を加え、期限と速度上限が別の理由で拒否されることを確認します。
+保存し、Test Labホームの「担当コードをビルド・試験」→「Drive」→「ビルドしてPC試験を実行」を押します。失敗した場合はログの担当テスト名と最初のエラーを確認します。さらに既存の `expired` の直後に `expired.diagnostic == ino::Error::StaleCommand` を検査する条件を加え、期限と速度上限が別の理由で拒否されることを確認します。
 
 **完了条件** 左0.125・右0.375 m/s、1.25 m/sの指令は `InvalidCommand`、期限ちょうどは `StaleCommand`。拒否時に駆動出力がありません。
 

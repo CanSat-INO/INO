@@ -42,7 +42,14 @@ git rev-parse HEAD
 
 ## 軽量構成で開発する
 
-描画が厳しい場合は初回セットアップを `bash scripts/setup.sh --light-dev` に置き換え、`bash scripts/doctor.sh --light-dev` で確認します。GUIが開かない場合は以下のCLIを使います。
+Gazeboの描画が厳しいPCでは、配布版のフォルダーを開いたUbuntu端末で次を実行します。WindowsでもこのブロックをUbuntu側で実行します。
+
+```bash
+bash scripts/setup.sh --light-dev
+bash scripts/doctor.sh --light-dev
+```
+
+診断で `Ready` を確認し、[スタートガイドの手順4](TEAM_START.md#1-作業環境を入れる初回だけ)に戻ります。Main・Camera・Driveの最初のPC試験を実行でき、Cameraは同梱PNGを使えます。GazeboやROS接続が必要になった時点で、同じ作業フォルダーから `bash scripts/setup.sh` でフル構成を入れます。
 
 | 機能 | フル構成 | 軽量構成 |
 |---|---|---|
