@@ -1,24 +1,19 @@
 # 班員の開発スタートガイド
 
-初日のゴールは、**自分のPCで担当の試験を1回動かし、結果を見つけること**です。機体や基板は使いません。
+初日のゴールは、**自分のPCで担当の試験を実行し、VS Codeでコードを編集・保存して再試験すること**です。機体や基板は使いません。
 
 ## 1. 作業環境を入れる（初回だけ）
 
 1. **Ubuntu 26.04を用意する。** Windowsは[WSLの導入手順](README.md#1-wslubuntuを準備windows)、Macは[Ubuntu仮想マシンの手順](MAC_SETUP.md)を使います。Ubuntu 26.04のPCは次へ進みます。
-2. **開発用フォルダーを作る。** Ubuntuの「端末」を開き、下の3行を実行します。最後の行の `配布SHA` は配布時に案内された版番号（40文字）、`drive-yourname` は自分の担当と名前に置き換えます。この「ブランチ」が自分用の編集場所です。
-
-   ```bash
-   git clone https://github.com/CanSat-INO/INO.git ~/INO-team
-   cd ~/INO-team
-   git switch -c feature/drive-yourname 配布SHA
-   ```
-
-3. **Test Labを入れる。** Windowsは同じ端末で `explorer.exe .` を実行し、開いたフォルダーの **setup-simulation.bat** をダブルクリックします。終了したら **check-simulation.bat** で環境を確認します。Mac・LinuxはUbuntuの同じフォルダーで `bash scripts/setup.sh`、次に `bash scripts/doctor.sh` を実行します。導入で困ったら、エラーの最初の行をシミュレーション担当に共有してください。[導入で困ったとき](TROUBLESHOOTING.md)
+2. **開発用フォルダーを作る。** 初めての人は[GitHubへの接続と配布版の取得](TEAM_WORKFLOW.md#1-githubに接続して配布版を開く)へ進みます。既存の作業がある人は[別フォルダーで配布版を開く手順](TEAM_QUICKSTART.md#利用する版を選ぶ)を使い、終わったら次に戻ります。
+3. **Test Labを入れる。** Gazeboの動作が難しいPCは[軽量構成](TEAM_QUICKSTART.md#軽量構成で開発する)で導入し、次の手順4へ進みます。 Windowsは同じ端末で `explorer.exe .` を実行し、開いたフォルダーの **setup-simulation.bat** をダブルクリックします。終了したら **check-simulation.bat** で環境を確認します。Mac・LinuxはUbuntuの同じフォルダーで `bash scripts/setup.sh`、次に `bash scripts/doctor.sh` を実行します。導入で困ったら、エラーの最初の行をシミュレーション担当に共有してください。[導入で困ったとき](TROUBLESHOOTING.md)
 4. **Test Labを開く。** Windowsは **start-module-test-lab.bat** をダブルクリック。Mac・Linuxは `bash tools/module_test_lab/launch_ino.sh` で起動します。初めて開いたら① **「班のプロジェクトに参加」** を押します。**参加用リンクはSlackなどでシミュレーション担当に聞いてください。** ②リンクを貼り、③「プロジェクトを探す」を押します。候補が表示されたら案内された班を選び、「選択した共有プロジェクトに参加して開く」を押します。共有ファイルを渡された場合は、同じ画面の「受け取ったプロジェクト共有ファイルから参加…」を使います。次回からは一覧で同じ班のプロジェクトを選んで開けます。
 
 ![班のプロジェクトに参加し、リンクで探して選択した班を開く操作](images/project-start.png)
 
 すでに作業中のフォルダーがある人は、[作業を残して配布版を開く手順](TEAM_QUICKSTART.md#利用する版を選ぶ)を使います。
+
+環境診断が終わり、班のプロジェクトを開けたら次へ進みます。WindowsのPowerShellはWSLの準備に使います。GitやC++のコマンドはUbuntuの端末で実行します。
 
 ## 2. リポジトリのどこを開くか
 
@@ -47,8 +42,8 @@
 
 ![ホームの担当別の入口。上段が全担当のPC試験、その下にMainとCameraのシミュレーション](images/role-home.png)
 
-次の画面で① **担当** を選び、② **ビルドしてPC試験を実行** を押します。「ビルド」は編集したC++を実行できる形にすることです。③に **PC試験に合格しました。** と出れば初日の環境確認は完了です。失敗時は同じ画面のログを確認します。
+次の画面で① **担当** を選び、② **ビルドしてPC試験を実行** を押します。「ビルド」は編集したC++を実行できる形にすることです。③に **PC試験に合格しました。** と出れば最初のPC試験は完了です。失敗時は同じ画面のログを確認します。
 
 ![担当選択とPC試験の実行ボタン、その下の結果表示](images/role-test.png)
 
-変更を提出するときはGitHubに変更のレビュー依頼（PR）を作り、**何を入力したか・何を期待したか・実際に何が出たか**を書きます。PC、Gazebo、実機のどこで試したかも添えます。[試験と結果の残し方](../development/TESTING_GUIDE.md)
+**次は[VS Codeで1か所変えて再試験する練習](TEAM_WORKFLOW.md#2-編集して再試験する)です。** 練習の後に担当ページへ進み、課題ができたら[提出手順](TEAM_WORKFLOW.md#3-変更をgithubに提出する)に戻ります。
